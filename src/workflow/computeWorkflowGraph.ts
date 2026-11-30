@@ -214,11 +214,10 @@ function addEdge(g: MutableGraph, from: string, to: string): void {
 }
 
 // Whether a stream of spectra would trigger msconvert. RAW files go through
-// msconvert unless the engine is DIA-NN AND use_vendor_raw is set. Uncertain
-// inputs (directories without globs) conservatively assume RAW may be present.
+// msconvert unless use_vendor_raw is set. Uncertain inputs (directories
+// without globs) conservatively assume RAW may be present.
 function streamNeedsMsconvert(
   facts: SpectraTypeFacts,
-  engine: SearchEngine,
   useVendorRaw: boolean,
   isCarafeStream: boolean,
 ): boolean {
@@ -227,9 +226,11 @@ function streamNeedsMsconvert(
   if (!couldHaveRaw) return false;
   // Carafe always needs mzML, regardless of use_vendor_raw.
   if (isCarafeStream) return true;
-  // For DIA-NN with vendor RAW, msconvert is skipped on the main quant flow.
-  if (engine === 'diann' && useVendorRaw) return false;
-  return true;
+  // The workflow skips msconvert whenever use_vendor_raw is set, without
+  // looking at the engine. Vendor RAW with EncyclopeDIA or Cascadia is
+  // rejected at startup (the vendor-raw-engine rule), so only DIA-NN and
+  // no-search get this far.
+  return !useVendorRaw;
 }
 
 function streamNeedsUnzip(facts: SpectraTypeFacts, engine: SearchEngine): boolean {
@@ -415,16 +416,16 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
   // msconvert; render it unconditionally so the graph reflects the mode.
   // Otherwise gate on what file types are present.
   const wideNeedsMsconvert =
-    msconvertOnly || streamNeedsMsconvert(wideFacts, engine, useVendorRaw, false);
+    msconvertOnly || streamNeedsMsconvert(wideFacts, useVendorRaw, false);
   const wideNeedsUnzip = msconvertOnly
     ? wideFacts.hasDzip
     : streamNeedsUnzip(wideFacts, engine);
   const narrowNeedsMsconvert =
-    narrowRelevant && narrowSet && streamNeedsMsconvert(narrowFacts, engine, useVendorRaw, false);
+    narrowRelevant && narrowSet && streamNeedsMsconvert(narrowFacts, useVendorRaw, false);
   const narrowNeedsUnzip =
     narrowRelevant && narrowSet && streamNeedsUnzip(narrowFacts, engine);
   const carafeNeedsMsconvert =
-    carafe && !msconvertOnly && streamNeedsMsconvert(carafeFacts, engine, useVendorRaw, true);
+    carafe && !msconvertOnly && streamNeedsMsconvert(carafeFacts, useVendorRaw, true);
   const carafeNeedsUnzip = carafe && !msconvertOnly && carafeFacts.hasDzip;
 
   const anyNeedsMsconvert = wideNeedsMsconvert || narrowNeedsMsconvert || carafeNeedsMsconvert;

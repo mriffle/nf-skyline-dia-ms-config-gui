@@ -116,15 +116,16 @@ describe('runValidation — warning-only state', () => {
 });
 
 describe('runValidation — mixed errors and warnings', () => {
-  it('EncyclopeDIA without a library, plus Cascadia-style warning... actually use a clearer mix', () => {
-    // Pick a state that produces both: vendor-raw-engine warning AND a
-    // missing FASTA error.
+  it('Cascadia with a library and vendor RAW yields a warning and an error', () => {
+    // cascadia-no-library is a warning; vendor-raw-engine is an error and
+    // blocks the download.
     const state = makeState({
       values: {
         quant_spectra_dir: { kind: 'single', path: '/data/wide' },
-        search_engine: 'encyclopedia',
+        search_engine: 'cascadia',
         spectral_library: '/lib.dlib',
         use_vendor_raw: true,
+        'msconvert.do_demultiplex': false,
       },
     });
     const report = runValidation(state);
@@ -134,10 +135,8 @@ describe('runValidation — mixed errors and warnings', () => {
     const warnings = report.crossFieldIssues.filter(
       (i) => i.severity === 'warning',
     );
-    expect(errors.some((e) => e.ruleId === 'fasta-required-when-searching')).toBe(
-      true,
-    );
-    expect(warnings.some((w) => w.ruleId === 'vendor-raw-engine')).toBe(true);
+    expect(errors.some((e) => e.ruleId === 'vendor-raw-engine')).toBe(true);
+    expect(warnings.some((w) => w.ruleId === 'cascadia-no-library')).toBe(true);
   });
 });
 

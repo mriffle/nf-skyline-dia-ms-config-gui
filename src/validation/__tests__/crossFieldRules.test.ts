@@ -905,13 +905,13 @@ describe('rule: panorama-import-prereqs', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 18. vendor-raw-engine (warning)
+// 18. vendor-raw-engine
 // ---------------------------------------------------------------------------
 
 describe('rule: vendor-raw-engine', () => {
   const rule = ruleById('vendor-raw-engine');
 
-  it('fires when use_vendor_raw + encyclopedia', () => {
+  it('fires as an error when use_vendor_raw + encyclopedia', () => {
     const r = rule.check(
       makeState({
         values: {
@@ -922,7 +922,44 @@ describe('rule: vendor-raw-engine', () => {
       }),
     );
     expect(r).not.toBeNull();
-    expect(rule.severity).toBe('warning');
+    expect(rule.severity).toBe('error');
+  });
+
+  it('fires for every schema spelling of EncyclopeDIA and Cascadia', () => {
+    for (const engine of ['EncyclopeDIA', 'cascadia', 'CascaDIA', 'Cascadia']) {
+      expect(
+        rule.check(
+          makeState({
+            values: { ...QUANT_OK, use_vendor_raw: true, search_engine: engine },
+          }),
+        ),
+      ).not.toBeNull();
+    }
+  });
+
+  it('stays silent for use_vendor_raw + no search (Skyline reads the files)', () => {
+    expect(
+      rule.check(
+        makeState({
+          values: { ...QUANT_OK, use_vendor_raw: true, search_engine: null },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('stays silent under msconvert_only, which has its own rule', () => {
+    expect(
+      rule.check(
+        makeState({
+          values: {
+            ...QUANT_OK,
+            use_vendor_raw: true,
+            search_engine: 'encyclopedia',
+            msconvert_only: true,
+          },
+        }),
+      ),
+    ).toBeNull();
   });
 
   it('stays silent for use_vendor_raw + DIA-NN', () => {

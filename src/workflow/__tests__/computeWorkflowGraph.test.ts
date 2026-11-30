@@ -84,7 +84,26 @@ describe('computeWorkflowGraph — spectra preparation', () => {
     expect(hasEdge(g, 'input.spectra', 'process.diann')).toBe(true);
   });
 
-  it('use_vendor_raw=true does NOT skip msconvert for EncyclopeDIA', () => {
+  it('use_vendor_raw=true + no search + raw skips msconvert', () => {
+    const g = computeWorkflowGraph(
+      makeState({
+        values: {
+          use_carafe: false,
+          search_engine: null,
+          use_vendor_raw: true,
+          fasta: '/db.fasta',
+          spectral_library: '/lib.blib',
+          quant_spectra_dir: { kind: 'single', path: '/data/wide.raw' },
+        },
+      }),
+    );
+    expect(nodeById(g, 'process.msconvert')).toBeUndefined();
+    expect(nodeById(g, 'output.wide-prepared')).toBeUndefined();
+  });
+
+  it('use_vendor_raw=true skips msconvert whatever the engine, as the workflow does', () => {
+    // The workflow's input resolution does not look at the engine. Vendor RAW
+    // with EncyclopeDIA is rejected (rule vendor-raw-engine), not converted.
     const g = computeWorkflowGraph(
       makeState({
         values: {
@@ -97,7 +116,7 @@ describe('computeWorkflowGraph — spectra preparation', () => {
         },
       }),
     );
-    expect(nodeById(g, 'process.msconvert')?.status).toBe('active');
+    expect(nodeById(g, 'process.msconvert')).toBeUndefined();
   });
 
   it('.d.zip input runs unzip but not msconvert', () => {

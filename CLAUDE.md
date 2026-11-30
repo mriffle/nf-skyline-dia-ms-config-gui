@@ -373,6 +373,13 @@ duplicate keys, but the form's entry list can, and the emitter's name→path
 map would silently keep only the last one. Keep the two in sync: if the
 workflow's rule changes, change this rule too.
 
+`vendor-raw-engine` mirrors a startup check in the workflow's `main.nf`:
+`use_vendor_raw` with EncyclopeDIA or Cascadia is an **error** (it was a
+warning until the workflow started rejecting the combination). DIA-NN and
+no-search (`search_engine: null`) are allowed, and the rule is silent under
+`msconvert_only`, where `msconvert-only-vendor-raw` applies instead. Keep it
+in sync with the workflow, like `batch-names-valid`.
+
 `runValidation(state) → ValidationReport`. The download / copy buttons
 gate on `report.isDownloadable` (no error-severity issues anywhere).
 Warnings render in the summary but do not block.
@@ -524,8 +531,12 @@ matching scenario test in `__tests__/computeWorkflowGraph.test.ts`.
 **Sub-process granularity** — the graph models conditional sub-processes that
 actually fire, not just top-level branches:
 - `Convert to mzML` (msconvert) appears only when RAW files are present AND
-  not (`search_engine == 'diann'` AND `use_vendor_raw == true`). Carafe spectra
-  always trigger msconvert for RAW (Carafe ignores `use_vendor_raw`).
+  `use_vendor_raw` is not set, whatever the engine: the workflow's input
+  resolution skips msconvert without looking at the engine. Vendor RAW with
+  EncyclopeDIA or Cascadia is rejected by the workflow at startup and by the
+  `vendor-raw-engine` rule here, so in a valid config only DIA-NN and
+  no-search reach that branch. Carafe spectra always trigger msconvert for
+  RAW (Carafe ignores `use_vendor_raw`).
 - `Extract Bruker` (unzip) appears only when `.d.zip` files are present.
   EncyclopeDIA/Cascadia don't accept `.d.zip` so the node is suppressed for
   them.
@@ -1377,7 +1388,7 @@ When you add an `alwaysEmit` field:
 | Metadata membership rules            | YES     | One firing + one silent per `metadata-*-valid` rule |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **639 tests across 32 files**. Run `npm test` before pushing.
+Current count: **643 tests across 32 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

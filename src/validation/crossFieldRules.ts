@@ -532,16 +532,24 @@ const rulePanoramaImportPrereqs: CrossFieldRule = {
   },
 };
 
-// 18. vendor-raw-engine (warning)
+// 18. vendor-raw-engine
+// Mirrors a startup check in the workflow's main.nf. use_vendor_raw skips
+// msconvert for every engine, but EncyclopeDIA and Cascadia read mzML only.
+// DIA-NN and no-search (null; Skyline reads the files) are allowed. Silent
+// under msconvert_only, as in the workflow: rule 18c covers that.
 const ruleVendorRawEngine: CrossFieldRule = {
   id: 'vendor-raw-engine',
-  severity: 'warning',
+  severity: 'error',
   check: (s) => {
     if (s.values['use_vendor_raw'] !== true) return null;
+    if (s.values['msconvert_only'] === true) return null;
     const engine = s.values['search_engine'];
-    if (engine === 'diann' || engine === 'DiaNN') return null;
+    if (typeof engine !== 'string') return null;
+    const lower = engine.toLowerCase();
+    if (lower !== 'encyclopedia' && lower !== 'cascadia') return null;
     return {
-      message: 'Only DIA-NN consumes vendor RAW directly; other engines need conversion.',
+      message:
+        'Vendor RAW cannot be read directly by EncyclopeDIA or Cascadia; the workflow rejects this combination. Turn off "Use vendor RAW directly" or switch the search engine to DIA-NN.',
       fields: ['use_vendor_raw', 'search_engine'],
     };
   },
