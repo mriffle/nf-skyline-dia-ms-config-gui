@@ -29,6 +29,96 @@ function hasEdge(g: WorkflowGraph, from: string, to: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// DIA-NN tolerance calibration
+// ---------------------------------------------------------------------------
+
+describe('computeWorkflowGraph — DIA-NN calibration', () => {
+  const base = {
+    use_carafe: false,
+    search_engine: 'diann',
+    fasta: '/db.fasta',
+    quant_spectra_dir: { kind: 'single', path: '/wide.mzML' },
+  };
+  const wideSet = { 'diann.mass_acc': 10, 'diann.mass_acc_ms1': 4.5, 'diann.scan_window': 5 };
+  const narrowSet = {
+    'diann.chrom_lib_mass_acc': 12,
+    'diann.chrom_lib_mass_acc_ms1': 5,
+    'diann.chrom_lib_scan_window': 6,
+  };
+
+  it('runs before the DIA-NN search when no tolerance is set', () => {
+    const g = computeWorkflowGraph(makeState({ values: base }));
+    expect(nodeById(g, 'process.diann-calibrate')?.status).toBe('active');
+    expect(hasEdge(g, 'input.spectra', 'process.diann-calibrate')).toBe(true);
+    expect(hasEdge(g, 'output.predicted-library', 'process.diann-calibrate')).toBe(true);
+    expect(hasEdge(g, 'process.diann-calibrate', 'process.diann')).toBe(true);
+    expect(nodeById(g, 'process.diann-narrow-calibrate')).toBeUndefined();
+  });
+
+  it('still runs when only some of the three values are set', () => {
+    const g = computeWorkflowGraph(
+      makeState({ values: { ...base, 'diann.scan_window': 7, 'diann.mass_acc': 10 } }),
+    );
+    expect(nodeById(g, 'process.diann-calibrate')).toBeDefined();
+  });
+
+  it('does not run when all three wide-window values are set', () => {
+    const g = computeWorkflowGraph(makeState({ values: { ...base, ...wideSet } }));
+    expect(nodeById(g, 'process.diann-calibrate')).toBeUndefined();
+    expect(nodeById(g, 'process.diann')?.status).toBe('active');
+  });
+
+  it('calibrates each search separately when empirical-library spectra are set', () => {
+    const g = computeWorkflowGraph(
+      makeState({
+        values: { ...base, chromatogram_library_spectra_dir: '/data/narrow.mzML' },
+      }),
+    );
+    expect(hasEdge(g, 'input.narrow', 'process.diann-narrow-calibrate')).toBe(true);
+    expect(hasEdge(g, 'output.predicted-library', 'process.diann-narrow-calibrate')).toBe(true);
+    expect(hasEdge(g, 'process.diann-narrow-calibrate', 'process.diann-narrow')).toBe(true);
+    // The main search is calibrated against the empirical library it will search.
+    expect(hasEdge(g, 'output.narrow-library', 'process.diann-calibrate')).toBe(true);
+    expect(hasEdge(g, 'output.predicted-library', 'process.diann-calibrate')).toBe(false);
+  });
+
+  it('the two sets are independent: each search follows its own parameters', () => {
+    const narrowOnly = computeWorkflowGraph(
+      makeState({
+        values: { ...base, ...wideSet, chromatogram_library_spectra_dir: '/data/narrow.mzML' },
+      }),
+    );
+    expect(nodeById(narrowOnly, 'process.diann-calibrate')).toBeUndefined();
+    expect(nodeById(narrowOnly, 'process.diann-narrow-calibrate')).toBeDefined();
+
+    const wideOnly = computeWorkflowGraph(
+      makeState({
+        values: { ...base, ...narrowSet, chromatogram_library_spectra_dir: '/data/narrow.mzML' },
+      }),
+    );
+    expect(nodeById(wideOnly, 'process.diann-calibrate')).toBeDefined();
+    expect(nodeById(wideOnly, 'process.diann-narrow-calibrate')).toBeUndefined();
+  });
+
+  it('empirical-library values without empirical-library spectra add nothing', () => {
+    const g = computeWorkflowGraph(makeState({ values: { ...base, ...wideSet, ...narrowSet } }));
+    expect(nodeById(g, 'process.diann-narrow-calibrate')).toBeUndefined();
+    expect(nodeById(g, 'process.diann-calibrate')).toBeUndefined();
+  });
+
+  it('other engines and msconvert_only never calibrate', () => {
+    const ency = computeWorkflowGraph(
+      makeState({
+        values: { ...base, search_engine: 'encyclopedia', spectral_library: '/lib.dlib' },
+      }),
+    );
+    expect(nodeById(ency, 'process.diann-calibrate')).toBeUndefined();
+    const only = computeWorkflowGraph(makeState({ values: { ...base, msconvert_only: true } }));
+    expect(nodeById(only, 'process.diann-calibrate')).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Spectra preparation — msconvert / unzip conditionals
 // ---------------------------------------------------------------------------
 

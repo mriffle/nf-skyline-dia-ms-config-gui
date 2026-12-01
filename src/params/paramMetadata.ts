@@ -151,6 +151,26 @@ function carafeSourceIs(value: string) {
   return (s: FormState) => carafeEnabled(s) && s.values['carafe.source'] === value;
 }
 
+// The workflow's own DIA-NN steps run: the main search, or the small DIA-NN
+// search Carafe needs when no peptide-results file is supplied (that one runs
+// whatever the search engine is, and takes the wide-window tolerances).
+const diannToleranceRelevant = (s: FormState) => {
+  if (searchEngineIs('diann', 'DiaNN')(s)) return true;
+  const peptideResults = s.values['carafe.peptide_results_file'];
+  const hasPeptideResults = typeof peptideResults === 'string' && peptideResults.trim() !== '';
+  return carafeEnabled(s) && !hasPeptideResults;
+};
+
+// A DIA-NN narrow-window (empirical-library) search will run.
+const diannNarrowSearch = (s: FormState) => {
+  if (!searchEngineIs('diann', 'DiaNN')(s)) return false;
+  const narrow = s.values['chromatogram_library_spectra_dir'];
+  return (
+    (typeof narrow === 'string' && narrow.trim() !== '') ||
+    (Array.isArray(narrow) && narrow.length > 0)
+  );
+};
+
 const skylineNotSkipped = (s: FormState) => s.values['skyline.skip'] !== true;
 
 const qcReportNotSkipped = (s: FormState) => s.values['qc_report.skip'] !== true;
@@ -378,10 +398,76 @@ export const paramMetadata: readonly ParamMeta[] = [
     group: 'DIA-NN',
   },
   {
+    path: 'diann.mass_acc',
+    section: 'search',
+    label: 'DIA-NN MS2 mass accuracy (ppm)',
+    help: "MS2 mass accuracy in ppm (DIA-NN's --mass-acc) for the search of the files to be quantified. Every DIA-NN step of the search uses the same value. Leave unset to have the workflow calibrate this from the largest files, which adds run time. DIA-NN's README (2.3 and later) gives 15 for timsTOF and 10 for Orbitrap Astral. When all three wide-window values are set they are also passed to Carafe's own DIA-NN search. With another search engine that is all these three fields do: nothing is calibrated, and they have no effect unless all three are set.",
+    tier: 'common',
+    widget: 'number',
+    placeholder: 'not set',
+    visibleWhen: diannToleranceRelevant,
+    group: 'DIA-NN',
+  },
+  {
+    path: 'diann.mass_acc_ms1',
+    section: 'search',
+    label: 'DIA-NN MS1 mass accuracy (ppm)',
+    help: "MS1 mass accuracy in ppm (DIA-NN's --mass-acc-ms1) for the search of the files to be quantified. Leave unset to have the workflow calibrate this from the largest files. DIA-NN's README (2.3 and later) gives 15 for timsTOF and 4 for Orbitrap Astral.",
+    tier: 'common',
+    widget: 'number',
+    placeholder: 'not set',
+    visibleWhen: diannToleranceRelevant,
+    group: 'DIA-NN',
+  },
+  {
+    path: 'diann.scan_window',
+    section: 'search',
+    label: 'DIA-NN scan window',
+    help: "Scan window radius (DIA-NN's --window), a whole number: roughly the number of DIA cycles during the elution of an average peptide. Leave unset to have the workflow calibrate this from the largest files.",
+    tier: 'common',
+    widget: 'number',
+    placeholder: 'not set',
+    visibleWhen: diannToleranceRelevant,
+    group: 'DIA-NN',
+  },
+  {
+    path: 'diann.chrom_lib_mass_acc',
+    section: 'search',
+    label: 'Empirical-library search: MS2 mass accuracy (ppm)',
+    help: 'As the DIA-NN MS2 mass accuracy, for the search of the empirical-library spectra. The two searches never use each other\'s values: what DIA-NN arrives at depends on the library searched as well as on the instrument. Leave unset to have the workflow calibrate this from the largest files.',
+    tier: 'common',
+    widget: 'number',
+    placeholder: 'not set',
+    visibleWhen: diannNarrowSearch,
+    group: 'DIA-NN',
+  },
+  {
+    path: 'diann.chrom_lib_mass_acc_ms1',
+    section: 'search',
+    label: 'Empirical-library search: MS1 mass accuracy (ppm)',
+    help: 'As the DIA-NN MS1 mass accuracy, for the search of the empirical-library spectra. Leave unset to have the workflow calibrate this from the largest files.',
+    tier: 'common',
+    widget: 'number',
+    placeholder: 'not set',
+    visibleWhen: diannNarrowSearch,
+    group: 'DIA-NN',
+  },
+  {
+    path: 'diann.chrom_lib_scan_window',
+    section: 'search',
+    label: 'Empirical-library search: scan window',
+    help: 'As the DIA-NN scan window, for the search of the empirical-library spectra. Leave unset to have the workflow calibrate this from the largest files.',
+    tier: 'common',
+    widget: 'number',
+    placeholder: 'not set',
+    visibleWhen: diannNarrowSearch,
+    group: 'DIA-NN',
+  },
+  {
     path: 'diann.search_params',
     section: 'search',
     label: 'DIA-NN search parameters',
-    help: 'Command-line flags appended to DIA-NN search invocations.',
+    help: 'Command-line flags appended to DIA-NN search invocations. Do not put --mass-acc, --mass-acc-ms1 or --window here; use the mass accuracy and scan window fields.',
     tier: 'advanced',
     widget: 'text',
     visibleWhen: searchEngineIs('diann', 'DiaNN'),
@@ -398,6 +484,16 @@ export const paramMetadata: readonly ParamMeta[] = [
     widget: 'text',
     visibleWhen: searchEngineIs('diann', 'DiaNN'),
     alwaysEmit: searchEngineIs('diann', 'DiaNN'),
+    group: 'DIA-NN',
+  },
+  {
+    path: 'diann.calibration_n_files',
+    section: 'search',
+    label: 'DIA-NN calibration files',
+    help: 'How many files each calibration uses when a mass accuracy or the scan window is left unset. The largest files of the search are taken; all of them when the search has fewer.',
+    tier: 'advanced',
+    widget: 'number',
+    visibleWhen: searchEngineIs('diann', 'DiaNN'),
     group: 'DIA-NN',
   },
   {

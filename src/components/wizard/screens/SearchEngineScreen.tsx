@@ -124,12 +124,19 @@ export function SearchEngineScreen() {
         ]}
       />
       <Field path="images.diann" />
+      <Field path="diann.mass_acc" />
+      <Field path="diann.mass_acc_ms1" />
+      <Field path="diann.scan_window" />
+      <Field path="diann.chrom_lib_mass_acc" />
+      <Field path="diann.chrom_lib_mass_acc_ms1" />
+      <Field path="diann.chrom_lib_scan_window" />
       <WizardAdvancedSection>
         <p className="text-[12px] text-slate-500">
           Engine-specific parameters appear when their engine is selected.
         </p>
         <Field path="diann.search_params" bypassTier />
         <Field path="diann.fasta_digest_params" bypassTier />
+        <Field path="diann.calibration_n_files" bypassTier />
         <Field path="encyclopedia.quant.params" bypassTier />
         <Field path="encyclopedia.chromatogram.params" bypassTier />
         <Field path="encyclopedia.save_output" bypassTier />

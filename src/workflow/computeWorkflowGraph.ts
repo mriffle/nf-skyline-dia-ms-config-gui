@@ -9,7 +9,9 @@
 // modeled granularly: msconvert only when RAW files are present and the
 // engine doesn't ingest vendor RAW directly; unzip only when `.d.zip`
 // is present; DIA-NN library prediction only when DIA-NN runs without
-// a library and without Carafe; library conversions when applicable.
+// a library and without Carafe; library conversions when applicable;
+// DIA-NN tolerance calibration before each DIA-NN search whose mass
+// accuracies and scan window are not all set.
 
 import type { FormState } from '../params/paramMetadata';
 import type { GraphEdge, GraphNode, WorkflowGraph } from './types';
@@ -187,6 +189,18 @@ function readSearchEngine(state: FormState): SearchEngine {
 
 const isMsconvertOnly = (s: FormState): boolean => s.values['msconvert_only'] === true;
 const isCarafeEnabled = (s: FormState): boolean => s.values['use_carafe'] === true;
+
+// A DIA-NN search is calibrated first unless all three of its tolerance
+// parameters are set (workflow: subworkflows/diann/calibrate.nf).
+const isNumberSet = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+const diannCalibrationNeeded = (s: FormState, paths: readonly string[]): boolean =>
+  paths.some((p) => !isNumberSet(s.values[p]));
+const DIANN_WIDE_TOLERANCES = ['diann.mass_acc', 'diann.mass_acc_ms1', 'diann.scan_window'];
+const DIANN_NARROW_TOLERANCES = [
+  'diann.chrom_lib_mass_acc',
+  'diann.chrom_lib_mass_acc_ms1',
+  'diann.chrom_lib_scan_window',
+];
 const isUseVendorRaw = (s: FormState): boolean => s.values['use_vendor_raw'] === true;
 const isSkylineSkipped = (s: FormState): boolean => s.values['skyline.skip'] === true;
 const isQcSkipped = (s: FormState): boolean => s.values['qc_report.skip'] === true;
@@ -705,6 +719,23 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
       addEdge(g, 'input.fasta', 'process.diann-narrow');
       if (libraryForSearch) addEdge(g, libraryForSearch, 'process.diann-narrow');
 
+      // The narrow-window search is calibrated on its own files, against the
+      // library it searches, unless all three diann.chrom_lib_* values are set.
+      // A half stage puts the node on a row of its own above the search.
+      if (diannCalibrationNeeded(state, DIANN_NARROW_TOLERANCES)) {
+        addNode(g, {
+          id: 'process.diann-narrow-calibrate',
+          kind: 'process',
+          label: 'Calibrate tolerances',
+          sublabel: 'DIA-NN (subset search)',
+          status: 'active',
+          stage: 4.5,
+        });
+        addEdge(g, narrowSpectraSource, 'process.diann-narrow-calibrate');
+        if (libraryForSearch) addEdge(g, libraryForSearch, 'process.diann-narrow-calibrate');
+        addEdge(g, 'process.diann-narrow-calibrate', 'process.diann-narrow');
+      }
+
       addNode(g, {
         id: 'output.narrow-library',
         kind: 'output-file',
@@ -736,6 +767,22 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     addEdge(g, wideSpectraSource, 'process.diann');
     addEdge(g, 'input.fasta', 'process.diann');
     if (wideSearchLibrary) addEdge(g, wideSearchLibrary, 'process.diann');
+
+    // Calibration of the main search, against the library it searches (the
+    // empirical library when there is one), unless all three values are set.
+    if (diannCalibrationNeeded(state, DIANN_WIDE_TOLERANCES)) {
+      addNode(g, {
+        id: 'process.diann-calibrate',
+        kind: 'process',
+        label: 'Calibrate tolerances',
+        sublabel: 'DIA-NN',
+        status: 'active',
+        stage: 6.5,
+      });
+      addEdge(g, wideSpectraSource, 'process.diann-calibrate');
+      if (wideSearchLibrary) addEdge(g, wideSearchLibrary, 'process.diann-calibrate');
+      addEdge(g, 'process.diann-calibrate', 'process.diann');
+    }
 
     addNode(g, {
       id: 'output.diann-results',

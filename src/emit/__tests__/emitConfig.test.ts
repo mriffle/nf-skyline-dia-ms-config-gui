@@ -431,6 +431,33 @@ describe('emitConfig — Slack notifications', () => {
   });
 });
 
+describe('emitConfig — DIA-NN tolerances', () => {
+  it('writes the values the user set into the diann block, as plain numbers', () => {
+    const out = emit(
+      makeState({
+        values: {
+          search_engine: 'diann',
+          'diann.mass_acc': 10,
+          'diann.mass_acc_ms1': 4.5,
+          'diann.scan_window': 5,
+          'diann.chrom_lib_mass_acc': 18,
+        },
+      }),
+    );
+    expect(out).toMatch(/diann \{[\s\S]*mass_acc = 10\n/);
+    expect(out).toContain('mass_acc_ms1 = 4.5\n');
+    expect(out).toContain('scan_window = 5\n');
+    expect(out).toContain('chrom_lib_mass_acc = 18\n');
+  });
+
+  it('writes none of them when they were never set (the workflow calibrates)', () => {
+    const out = emit(makeState({ values: { search_engine: 'diann' } }));
+    expect(out).not.toContain('mass_acc');
+    expect(out).not.toContain('scan_window');
+    expect(out).not.toContain('calibration_n_files');
+  });
+});
+
 describe('emitConfig — untouched values are skipped', () => {
   it('a value present in `values` but not marked touched is not emitted', () => {
     const state: FormState = {

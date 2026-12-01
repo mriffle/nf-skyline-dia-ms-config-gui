@@ -26,6 +26,9 @@ export function EmpiricalLibraryScreen() {
       clearValue('chromatogram_library_spectra_glob');
       clearValue('chromatogram_library_spectra_regex');
       clearValue('files_per_chrom_lib');
+      clearValue('diann.chrom_lib_mass_acc');
+      clearValue('diann.chrom_lib_mass_acc_ms1');
+      clearValue('diann.chrom_lib_scan_window');
     } else {
       // Seed an empty string so the field renders; the user fills it in.
       if (!isNonEmptyString(narrow)) {
@@ -65,6 +68,11 @@ export function EmpiricalLibraryScreen() {
         <div className="space-y-4 rounded-md border border-slate-200 bg-slate-50 p-3">
           <Field path="chromatogram_library_spectra_dir" />
           <Field path="chromatogram_library_files" />
+          {/* DIA-NN only (visibleWhen): this search has tolerances of its own. They are
+              also on the Search engine screen, but the spectra are chosen here, later. */}
+          <Field path="diann.chrom_lib_mass_acc" />
+          <Field path="diann.chrom_lib_mass_acc_ms1" />
+          <Field path="diann.chrom_lib_scan_window" />
           <WizardAdvancedSection>
             <Field path="files_per_chrom_lib" bypassTier />
           </WizardAdvancedSection>

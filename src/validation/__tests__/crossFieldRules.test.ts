@@ -905,6 +905,104 @@ describe('rule: panorama-import-prereqs', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 18a. diann-search-params-managed-flags
+// ---------------------------------------------------------------------------
+
+describe('rule: diann-search-params-managed-flags', () => {
+  const rule = ruleById('diann-search-params-managed-flags');
+
+  it('fires as an error for a tolerance flag and points at the replacement field', () => {
+    const r = rule.check(
+      makeState({
+        values: {
+          ...VALID_DIANN_GENERAL,
+          'diann.search_params': '--qvalue 0.01 --mass-acc 10',
+        },
+      }),
+    );
+    expect(r).not.toBeNull();
+    expect(rule.severity).toBe('error');
+    expect(r?.message).toContain('--mass-acc');
+    expect(r?.fields).toEqual(['diann.search_params', 'diann.mass_acc']);
+  });
+
+  it('names the empirical-library fields too when that search is configured', () => {
+    const r = rule.check(
+      makeState({
+        values: {
+          ...VALID_DIANN_GENERAL,
+          chromatogram_library_spectra_dir: '/data/narrow',
+          'diann.search_params': '--window 7 --mass-acc-ms1 4',
+        },
+      }),
+    );
+    expect(r?.fields).toEqual([
+      'diann.search_params',
+      'diann.mass_acc_ms1',
+      'diann.chrom_lib_mass_acc_ms1',
+      'diann.scan_window',
+      'diann.chrom_lib_scan_window',
+    ]);
+  });
+
+  it('fires for a flag the workflow manages', () => {
+    const r = rule.check(
+      makeState({
+        values: { ...VALID_DIANN_GENERAL, 'diann.search_params': '--qvalue 0.01 --reanalyse' },
+      }),
+    );
+    expect(r?.message).toContain('--reanalyse');
+    expect(r?.fields).toEqual(['diann.search_params']);
+  });
+
+  it('matches whole tokens: --mass-acc-ms1 is not reported as --mass-acc', () => {
+    const r = rule.check(
+      makeState({
+        values: { ...VALID_DIANN_GENERAL, 'diann.search_params': '--mass-acc-ms1 4' },
+      }),
+    );
+    expect(r?.fields).toEqual(['diann.search_params', 'diann.mass_acc_ms1']);
+    expect(r?.message.startsWith('--mass-acc-ms1 cannot')).toBe(true);
+  });
+
+  it('stays silent for the default parameters and for other flags', () => {
+    for (const params of ['--qvalue 0.01', '--qvalue 0.01 --peptidoforms --min-fr-mz 200', '']) {
+      expect(
+        rule.check(
+          makeState({ values: { ...VALID_DIANN_GENERAL, 'diann.search_params': params } }),
+        ),
+      ).toBeNull();
+    }
+    expect(rule.check(makeState({ values: VALID_DIANN_GENERAL }))).toBeNull();
+  });
+
+  it('stays silent when DIA-NN is not the engine, and under msconvert_only', () => {
+    expect(
+      rule.check(
+        makeState({
+          values: {
+            ...QUANT_OK,
+            search_engine: 'encyclopedia',
+            'diann.search_params': '--mass-acc 10',
+          },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      rule.check(
+        makeState({
+          values: {
+            ...VALID_DIANN_GENERAL,
+            msconvert_only: true,
+            'diann.search_params': '--mass-acc 10',
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 18. vendor-raw-engine
 // ---------------------------------------------------------------------------
 
@@ -1093,8 +1191,8 @@ describe('rule: qc-report-format-required', () => {
 // ---------------------------------------------------------------------------
 
 describe('crossFieldRules list', () => {
-  it('contains exactly 29 rules', () => {
-    expect(crossFieldRules.length).toBe(29);
+  it('contains exactly 30 rules', () => {
+    expect(crossFieldRules.length).toBe(30);
   });
 
   it('has unique rule IDs', () => {

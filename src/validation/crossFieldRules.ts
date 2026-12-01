@@ -555,6 +555,78 @@ const ruleVendorRawEngine: CrossFieldRule = {
   },
 };
 
+// 18a. diann-search-params-managed-flags
+//
+// Mirrors check_diann_search_params() in the workflow's main.nf. The workflow
+// passes the mass accuracies and the scan window itself (diann.mass_acc and
+// the rest), and a list of other DIA-NN flags belongs to single steps or would
+// break one; a run whose diann.search_params holds any of them stops at
+// startup. Whole-token match, DIA-NN searches only, silent under
+// msconvert_only -- all as in the workflow. Keep the two lists in sync.
+const DIANN_TOLERANCE_FLAG_FIELDS: Readonly<Record<string, readonly [string, string]>> = {
+  '--mass-acc': ['diann.mass_acc', 'diann.chrom_lib_mass_acc'],
+  '--mass-acc-ms1': ['diann.mass_acc_ms1', 'diann.chrom_lib_mass_acc_ms1'],
+  '--window': ['diann.scan_window', 'diann.chrom_lib_scan_window'],
+};
+
+const DIANN_MANAGED_FLAGS: readonly string[] = [
+  '--individual-mass-acc', '--individual-windows', '--quick-mass-acc', '--mbr-fix-settings',
+  '--reanalyse', '--use-quant', '--gen-spec-lib',
+  '--rt-profiling', '--id-profiling', '--smart-profiling', '--full-profiling',
+  '--temp', '--out', '--out-lib', '--f', '--dir', '--lib', '--fasta', '--threads', '--cfg',
+  '--predictor', '--fasta-search', '--convert',
+  '--no-quant-files', '--no-main-report', '--no-skyline', '--individual-reports',
+];
+
+const ruleDiannSearchParamsManagedFlags: CrossFieldRule = {
+  id: 'diann-search-params-managed-flags',
+  severity: 'error',
+  check: (s) => {
+    const engine = s.values['search_engine'];
+    if (typeof engine !== 'string' || engine.toLowerCase() !== 'diann') return null;
+    if (s.values['msconvert_only'] === true) return null;
+    const raw = s.values['diann.search_params'];
+    if (typeof raw !== 'string') return null;
+    const tokens = new Set(raw.split(/\s+/).filter((t) => t !== ''));
+
+    const tolerances = Object.keys(DIANN_TOLERANCE_FLAG_FIELDS).filter((f) => tokens.has(f));
+    const managed = DIANN_MANAGED_FLAGS.filter((f) => tokens.has(f));
+    if (tolerances.length === 0 && managed.length === 0) return null;
+
+    const narrow = s.values['chromatogram_library_spectra_dir'];
+    const hasNarrow =
+      isNonEmptyString(narrow) || (Array.isArray(narrow) && narrow.length > 0);
+
+    const parts: string[] = [];
+    const fields = ['diann.search_params'];
+    if (tolerances.length > 0) {
+      parts.push(
+        `${tolerances.join(', ')} cannot be set in the DIA-NN search parameters: the workflow passes ` +
+          'the mass accuracies and the scan window itself, so that every DIA-NN step of a search ' +
+          'gets the same values. Remove ' +
+          (tolerances.length === 1 ? 'it' : 'them') +
+          ' and use the DIA-NN mass accuracy and scan window fields instead' +
+          (hasNarrow ? ' (the empirical-library search has its own).' : '.'),
+      );
+      for (const flag of tolerances) {
+        const [wide, narrowField] = DIANN_TOLERANCE_FLAG_FIELDS[flag]!;
+        fields.push(wide);
+        if (hasNarrow) fields.push(narrowField);
+      }
+    }
+    if (managed.length > 0) {
+      parts.push(
+        `${managed.join(', ')} cannot be set in the DIA-NN search parameters: the workflow passes ` +
+          (managed.length === 1 ? 'this flag' : 'these flags') +
+          ' itself where needed, or ' +
+          (managed.length === 1 ? 'it' : 'they') +
+          ' would break one of its DIA-NN steps. The workflow rejects this at startup.',
+      );
+    }
+    return { message: parts.join(' '), fields };
+  },
+};
+
 // 18b. vendor-raw-demultiplex
 //
 // Demultiplexing is done by msconvert, which vendor RAW skips. Deliberately not
@@ -755,6 +827,7 @@ export const crossFieldRules: readonly CrossFieldRule[] = Object.freeze([
   rulePanoramaUploadRequiresUrl,
   rulePanoramaImportPrereqs,
   ruleVendorRawEngine,
+  ruleDiannSearchParamsManagedFlags,
   ruleVendorRawDemultiplex,
   ruleMsconvertOnlyVendorRaw,
   ruleQcReportFormatRequired,

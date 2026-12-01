@@ -13,7 +13,7 @@ guidance without having to re-derive it from the code.
 A static React + TypeScript single-page web app that helps users generate a
 `pipeline.config` Nextflow override file for the
 [nf-skyline-dia-ms](https://github.com/mriffle/nf-skyline-dia-ms) DIA proteomics
-workflow. The workflow has ~99 user-facing parameters and editing the config by
+workflow. The workflow has ~106 user-facing parameters and editing the config by
 hand is intimidating; this app exposes them via a sectioned, validated form
 with a live preview, then emits a clean minimal override. (The downloaded file
 is named `pipeline.config` rather than `nextflow.config` so users explicitly
@@ -67,7 +67,7 @@ npm run update-schema  # fetch latest schema from mriffle/nf-skyline-dia-ms@main
     │   └── store.ts                    Zustand store + persist middleware
     ├── validation/
     │   ├── fieldSchemas.ts             Zod schemas per widget kind
-    │   ├── crossFieldRules.ts          29 hand-authored cross-field rules
+    │   ├── crossFieldRules.ts          30 hand-authored cross-field rules
     │   ├── runValidation.ts            entry point: state → ValidationReport
     │   └── types.ts
     ├── emit/
@@ -357,7 +357,7 @@ Two layers, both running on every state change:
 
 1. **Per-widget Zod schemas** (`fieldSchemas.ts`) — applied only to *visible*
    and *touched* fields. Type-shape correctness.
-2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 29 rules, each
+2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 30 rules, each
    with `id`, `severity: 'error' | 'warning'`, and a `check(state)` returning
    `null` or `{ message, fields }`. Rule IDs are stable and referenced by
    tests. Rules 20-26 are the metadata-membership rules (`metadata-*-valid`):
@@ -379,6 +379,16 @@ warning until the workflow started rejecting the combination). DIA-NN and
 no-search (`search_engine: null`) are allowed, and the rule is silent under
 `msconvert_only`, where `msconvert-only-vendor-raw` applies instead. Keep it
 in sync with the workflow, like `batch-names-valid`.
+
+`diann-search-params-managed-flags` mirrors `check_diann_search_params()` in
+the workflow's `main.nf`: with DIA-NN as the engine (and not `msconvert_only`),
+`diann.search_params` may not hold `--mass-acc`, `--mass-acc-ms1`, `--window`
+(the workflow passes them from `diann.mass_acc` and the other tolerance
+fields) or any flag in `DIANN_MANAGED_FLAGS` (flags the workflow passes itself
+or that would break one of its DIA-NN steps). Whole-token match. The issue's
+`fields` name the replacement fields, including the `diann.chrom_lib_*` ones
+when empirical-library spectra are set. The flag list is copied from the
+workflow; keep the two in sync.
 
 `runValidation(state) → ValidationReport`. The download / copy buttons
 gate on `report.isDownloadable` (no error-severity issues anywhere).
@@ -551,6 +561,18 @@ actually fire, not just top-level branches:
   the underlying schema path still uses the legacy `chromatogram_library_*`
   names, and EncyclopeDIA's tooling still calls its build step
   "chromatogram." Don't rename the schema keys.
+- `Calibrate tolerances` (`process.diann-calibrate`, sublabel `DIA-NN`) appears
+  before the DIA-NN search unless all three of `diann.mass_acc`,
+  `diann.mass_acc_ms1` and `diann.scan_window` are set (a finite number each).
+  It takes the prepared spectra and the library the search will use (the
+  empirical library when there is one) and feeds the search node directly, a
+  process-to-process edge. `process.diann-narrow-calibrate` (sublabel
+  `DIA-NN (subset search)`) does the same for the DIA-NN empirical-library
+  search, gated on the three `diann.chrom_lib_*` values. The two sets are
+  independent, as in the workflow (`subworkflows/diann/calibrate.nf`). The
+  nodes sit on half stages (6.5 and 4.5): `layout.ts` sorts stages numerically
+  and re-indexes them, so a half stage is a row of its own with no
+  renumbering. Carafe's own DIA-NN search is never calibrated and has no node.
 - `Annotate doc` appears when replicate metadata is set or in PDC mode.
 - `Minimize doc` appears only when `skyline.minimize == true`.
 
@@ -1347,6 +1369,21 @@ When you add an `alwaysEmit` field:
   `no-search-requires-library` and the emitter's null handling still
   exist (for testing and for users who hand-edit the generated config),
   but the form cannot produce `search_engine: null` through any control.
+- **DIA-NN tolerance fields** (`diann.mass_acc`, `diann.mass_acc_ms1`,
+  `diann.scan_window`, the three `diann.chrom_lib_*`, and
+  `diann.calibration_n_files`) are plain optional numbers in the `search`
+  section's `DIA-NN` group. Nothing is pre-seeded and none is `alwaysEmit`:
+  unset means "the workflow calibrates", so an untouched field must emit
+  nothing. Visibility differs on purpose. The three wide-window fields use
+  `diannToleranceRelevant`: DIA-NN is the engine, **or** Carafe is on without a
+  peptide-results file, because Carafe's own DIA-NN search runs whatever the
+  engine is and takes these values when all three are set. The `chrom_lib_*`
+  fields use `diannNarrowSearch` (DIA-NN and empirical-library spectra set).
+  The wizard shows the wide ones on the Search engine screen and the
+  `chrom_lib_*` ones on the Empirical library screen as well, since the
+  spectra are chosen there, after the Search engine screen. The help text of
+  `diann.search_params` tells users not to put the three flags there; it is
+  emitted as a comment, so it is in four goldens.
 - **Notification params live in the `panorama` section** under the
   `Notifications` group (`email`, `slack.enabled`), both advanced-tier and
   form-only. Groups form from *adjacent* `ParamMeta` entries, so a new
@@ -1388,7 +1425,7 @@ When you add an `alwaysEmit` field:
 | Metadata membership rules            | YES     | One firing + one silent per `metadata-*-valid` rule |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **643 tests across 32 files**. Run `npm test` before pushing.
+Current count: **658 tests across 32 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff
