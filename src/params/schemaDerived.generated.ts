@@ -42,7 +42,7 @@ export const schemaDerived: SchemaDerivedMap = {
   "diann.chrom_lib_mass_acc": { path: "diann.chrom_lib_mass_acc", shape: { kind: 'number' }, defaultValue: null, hidden: false, minimum: 0.1 } satisfies SchemaDerivedEntry,
   "diann.chrom_lib_mass_acc_ms1": { path: "diann.chrom_lib_mass_acc_ms1", shape: { kind: 'number' }, defaultValue: null, hidden: false, minimum: 0.1 } satisfies SchemaDerivedEntry,
   "diann.chrom_lib_scan_window": { path: "diann.chrom_lib_scan_window", shape: { kind: 'integer' }, defaultValue: null, hidden: false, minimum: 1 } satisfies SchemaDerivedEntry,
-  "diann.fasta_digest_params": { path: "diann.fasta_digest_params", shape: { kind: 'string' }, defaultValue: "--cut 'K*,R*,!*P' --unimod4 --missed-cleavages 1 --min-pep-len 8 --min-pr-charge 2 --max-pep-len 30", hidden: false } satisfies SchemaDerivedEntry,
+  "diann.fasta_digest_params": { path: "diann.fasta_digest_params", shape: { kind: 'string' }, defaultValue: "--cut 'K*,R*,!*P' --unimod4 --missed-cleavages 1 --min-pep-len 8 --min-pr-charge 2 --max-pr-charge 3 --max-pep-len 30", hidden: false } satisfies SchemaDerivedEntry,
   "diann.mass_acc": { path: "diann.mass_acc", shape: { kind: 'number' }, defaultValue: null, hidden: false, minimum: 0.1 } satisfies SchemaDerivedEntry,
   "diann.mass_acc_ms1": { path: "diann.mass_acc_ms1", shape: { kind: 'number' }, defaultValue: null, hidden: false, minimum: 0.1 } satisfies SchemaDerivedEntry,
   "diann.scan_window": { path: "diann.scan_window", shape: { kind: 'integer' }, defaultValue: null, hidden: false, minimum: 1 } satisfies SchemaDerivedEntry,

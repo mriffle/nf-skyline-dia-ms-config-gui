@@ -1348,6 +1348,18 @@ When you add an `alwaysEmit` field:
   more verbose config than some emit-test fixtures predicted. This is
   why `roundtrip.test.ts` uses idempotency for the goldens whose source
   state was stripped, and byte-equality only for the realistic ones.
+- **A changed schema default does not reach configs already made** for an
+  always-emit field. The form writes the field's value into every config it
+  produces, so an existing config holds the old default as an explicit
+  setting; uploading it restores that value and the next download writes it
+  again. This happened on 2026-12-01 with `diann.fasta_digest_params`: the
+  workflow's default gained `--max-pr-charge 3` (charge-4 precursors were
+  searched and then dropped by the default Skyline template), and every
+  DIA-NN config made before that keeps the old string until the user edits
+  the field or deletes the line. Say so in the release notes when such a
+  default changes. Regenerate the goldens that contain the default
+  (`REGEN_GOLDENS=1 npx vitest run src/emit/__tests__/emitConfig.test.ts`)
+  and check the diff is that string only.
 - **Upload uses `FileReader`, not `File.text()`** in
   `UploadControl.tsx`. The `.text()` method isn't reliably available
   in jsdom across vitest versions; `FileReader` is universally
