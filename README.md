@@ -8,7 +8,7 @@ workflow. Pass the downloaded file to Nextflow with `-c pipeline.config`.
 
 ## Why this exists
 
-The workflow exposes ~99 user-facing parameters. Editing the config by hand is intimidating
+The workflow exposes ~106 user-facing parameters. Editing the config by hand is intimidating
 and error-prone — getting an option name or namespace wrong silently falls back to the default
 and there is no schema validation in the Nextflow runtime. This GUI presents the same
 parameters in a sectioned, validated form with inline help, conditional visibility, and a live
