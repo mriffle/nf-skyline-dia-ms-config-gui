@@ -268,7 +268,63 @@ describe('localStorage persistence', () => {
     expect(raw).not.toBeNull();
     const parsed = JSON.parse(raw!);
     expect(parsed.state.values.fasta).toBe('/persisted.fasta');
-    expect(parsed.version).toBe(10);
+    expect(parsed.version).toBe(11);
+  });
+
+  const persistedDraft = (version: number, state: Record<string, unknown>): void => {
+    localStorage.setItem(
+      'nf-skyline-dia-ms.config-builder.v1',
+      JSON.stringify({ version, state }),
+    );
+  };
+
+  it('keeps a v10 draft and removes the nulls an upload no longer loads', async () => {
+    // Before v11 an uploaded `x = null` was stored as a touched null.
+    persistedDraft(10, {
+      ...createDefaultState(),
+      storeVersion: 10,
+      values: {
+        ...createDefaultState().values,
+        search_engine: null,
+        fasta: '/kept.fasta',
+        'diann.mass_acc': null,
+        'skyline.document_name': null,
+        'images.proteowizard': null,
+      },
+      touched: {
+        search_engine: true,
+        fasta: true,
+        'diann.mass_acc': true,
+        'skyline.document_name': true,
+        'images.proteowizard': true,
+      },
+      showAdvanced: true,
+    });
+    await useStore.persist.rehydrate();
+    const s = useStore.getState();
+    expect(s.values['fasta']).toBe('/kept.fasta');
+    expect(s.showAdvanced).toBe(true);
+    expect(s.storeVersion).toBe(11);
+    // Not set where null is the default; dropped where the form has another default.
+    expect('diann.mass_acc' in s.values).toBe(false);
+    expect('skyline.document_name' in s.values).toBe(false);
+    // No-search mode and a hidden parameter keep their null.
+    expect(s.values['search_engine']).toBe(null);
+    expect(s.values['images.proteowizard']).toBe(null);
+    expect(s.touched).toEqual({ search_engine: true, fasta: true, 'images.proteowizard': true });
+  });
+
+  it('still resets a draft older than v10', async () => {
+    persistedDraft(9, {
+      ...createDefaultState(),
+      storeVersion: 9,
+      values: { fasta: '/old.fasta' },
+      touched: { fasta: true },
+    });
+    await useStore.persist.rehydrate();
+    const s = useStore.getState();
+    expect('fasta' in s.values).toBe(false);
+    expect(s.touched).toEqual({});
   });
 });
 

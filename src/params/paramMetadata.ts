@@ -131,6 +131,10 @@ export const IGNORED_PARAM_PATHS: ReadonlySet<string> = new Set([
   'panorama_upload',
 ]);
 
+// Form fields for which null is a value of its own rather than "not set".
+// search_engine = null is the workflow's no-search mode.
+export const NULL_VALUED_PARAM_PATHS: ReadonlySet<string> = new Set(['search_engine']);
+
 // --- Visibility predicate helpers ---------------------------------------
 
 const inGeneral = (s: FormState) => s.mode === 'general';
@@ -151,10 +155,11 @@ function carafeSourceIs(value: string) {
   return (s: FormState) => carafeEnabled(s) && s.values['carafe.source'] === value;
 }
 
-// The workflow's own DIA-NN steps run: the main search, or the small DIA-NN
-// search Carafe needs when no peptide-results file is supplied (that one runs
-// whatever the search engine is, and takes the wide-window tolerances).
-const diannToleranceRelevant = (s: FormState) => {
+// The workflow's own DIA-NN steps run: the main search, or the library
+// prediction and small DIA-NN search Carafe needs when no peptide-results file
+// is supplied. Those two run whatever the search engine is, in the DIA-NN
+// image, with the FASTA digest parameters and the wide-window tolerances.
+const workflowRunsDiann = (s: FormState) => {
   if (searchEngineIs('diann', 'DiaNN')(s)) return true;
   const peptideResults = s.values['carafe.peptide_results_file'];
   const hasPeptideResults = typeof peptideResults === 'string' && peptideResults.trim() !== '';
@@ -390,10 +395,11 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'images.diann',
     section: 'search',
     label: 'DIA-NN Docker image',
-    help: 'Override the Docker image used to run DIA-NN. The workflow ships with DIA-NN 1.8.1 — the last version released under a permissive license that allows redistribution on Docker Hub. Newer versions are free to download from the DIA-NN authors but must be built into a Docker image yourself. Build instructions: https://nf-carafe-ai-ms.readthedocs.io/en/latest/custom_diann.html',
+    help: 'Override the Docker image used to run DIA-NN. The workflow ships with DIA-NN 1.8.1 — the last version released under a permissive license that allows redistribution on Docker Hub. Newer versions are free to download from the DIA-NN authors but must be built into a Docker image yourself. With another search engine, this is the image of the DIA-NN steps Carafe runs when it is given no peptide-results file. Build instructions: https://nf-carafe-ai-ms.readthedocs.io/en/latest/custom_diann.html',
     tier: 'common',
     widget: 'text',
-    visibleWhen: searchEngineIs('diann', 'DiaNN'),
+    // Carafe's library prediction and DIA-NN search run in this image too.
+    visibleWhen: workflowRunsDiann,
     surfaceHidden: true,
     group: 'DIA-NN',
   },
@@ -405,7 +411,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     tier: 'common',
     widget: 'number',
     placeholder: 'not set',
-    visibleWhen: diannToleranceRelevant,
+    visibleWhen: workflowRunsDiann,
     group: 'DIA-NN',
   },
   {
@@ -416,7 +422,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     tier: 'common',
     widget: 'number',
     placeholder: 'not set',
-    visibleWhen: diannToleranceRelevant,
+    visibleWhen: workflowRunsDiann,
     group: 'DIA-NN',
   },
   {
@@ -427,7 +433,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     tier: 'common',
     widget: 'number',
     placeholder: 'not set',
-    visibleWhen: diannToleranceRelevant,
+    visibleWhen: workflowRunsDiann,
     group: 'DIA-NN',
   },
   {
@@ -479,10 +485,13 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'diann.fasta_digest_params',
     section: 'search',
     label: 'DIA-NN FASTA digest parameters',
-    help: 'Flags used when DIA-NN predicts a library from the FASTA. Controls enzyme, missed cleavages, peptide-length and charge bounds.',
+    help: 'Flags used when DIA-NN predicts a library from the FASTA. Controls enzyme, missed cleavages, peptide-length and charge bounds. Also used, whatever the search engine, by the library prediction Carafe runs when it is given no peptide-results file.',
     tier: 'advanced',
     widget: 'text',
-    visibleWhen: searchEngineIs('diann', 'DiaNN'),
+    // Shown wherever the workflow uses it (workflows/carafe.nf passes it to
+    // Carafe's own prediction). Always written for DIA-NN searches only, so
+    // that existing Carafe configs for other engines do not gain a line.
+    visibleWhen: workflowRunsDiann,
     alwaysEmit: searchEngineIs('diann', 'DiaNN'),
     group: 'DIA-NN',
   },
@@ -641,7 +650,8 @@ export const paramMetadata: readonly ParamMeta[] = [
     section: 'library',
     label: 'Carafe: explicit PDC file list',
     help: 'List of PDC file names to feed Carafe. Requires PDC mode. Files outside the main quant subset are downloaded additionally for Carafe only.',
-    tier: 'advanced',
+    // Required once this source is chosen, so not behind the advanced toggle.
+    tier: 'common',
     widget: 'string-list',
     visibleWhen: (s) => carafeEnabled(s) && inPdc(s) && carafeSourceIs('pdc-files')(s),
     requiredWhen: carafeSourceIs('pdc-files'),
@@ -652,7 +662,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     section: 'library',
     label: 'Carafe: PDC random sample size',
     help: 'Randomly sample this many files from the main PDC quant set as Carafe input. Subset of the main quant set, so no extra downloads occur. Requires PDC mode.',
-    tier: 'advanced',
+    tier: 'common',
     widget: 'number',
     visibleWhen: (s) => carafeEnabled(s) && inPdc(s) && carafeSourceIs('pdc-sample')(s),
     requiredWhen: carafeSourceIs('pdc-sample'),

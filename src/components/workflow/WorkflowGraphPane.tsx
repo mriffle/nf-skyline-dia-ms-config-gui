@@ -3,20 +3,8 @@ import { useStore } from '../../state/store';
 import { computeWorkflowGraph } from '../../workflow/computeWorkflowGraph';
 import { layoutGraph } from '../../workflow/layout';
 import type { FormState } from '../../params/paramMetadata';
+import { goToField } from '../../lib/goToField';
 import { WorkflowGraphSvg } from './WorkflowGraphSvg';
-
-function focusFormField(formPath: string): void {
-  const el = document.getElementById(`field-${formPath}`);
-  if (!el) return;
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  // Briefly highlight, then focus the first focusable input within.
-  el.classList.add('wf-field-flash');
-  window.setTimeout(() => el.classList.remove('wf-field-flash'), 1200);
-  const focusable = el.querySelector<HTMLElement>(
-    'input:not([type="hidden"]), select, textarea, button',
-  );
-  if (focusable) focusable.focus({ preventScroll: true });
-}
 
 export function WorkflowGraphPane() {
   const mode = useStore((s) => s.mode);
@@ -26,7 +14,9 @@ export function WorkflowGraphPane() {
   const graph = useMemo(() => computeWorkflowGraph(state), [state]);
   const layout = useMemo(() => layoutGraph(graph), [graph]);
   const handleNodeClick = useCallback((formPath: string) => {
-    focusFormField(formPath);
+    // Some input nodes point at advanced-tier fields (the Skyline template
+    // and .skyr files), which are not rendered until the toggle is on.
+    goToField([formPath], { revealAdvanced: true, focus: true });
   }, []);
 
   return (

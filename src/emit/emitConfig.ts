@@ -108,6 +108,33 @@ const VIRTUAL_PARENT_BY_AFFECTED_PATH: ReadonlyMap<string, ParamMeta> = (() => {
   return out;
 })();
 
+// The parameters behind the "Generate a library with Carafe" toggle. The
+// workflow runs Carafe whenever one of its inputs is set and rejects two
+// inputs at once, so a value left in one of these fields after the toggle was
+// turned off, or after another input source was chosen, must not be written.
+// "Left behind" is "its field is not shown": the visibleWhen predicates of
+// these fields already say Carafe is on and which source is selected. Other
+// hidden fields are still written (see CLAUDE.md §4).
+// Each such path mapped to the entry whose field shows it: its own, or for
+// carafe.spectra_glob / _regex the glob-regex pair (not the toggle, which
+// lists them too and is what VIRTUAL_PARENT_BY_AFFECTED_PATH returns).
+const CARAFE_FIELD_BY_PATH: ReadonlyMap<string, ParamMeta> = (() => {
+  const out = new Map<string, ParamMeta>();
+  for (const path of paramMetadataByPath['use_carafe']?.affects ?? []) {
+    const field =
+      paramMetadataByPath[path] ??
+      paramMetadata.find((m) => m.path !== 'use_carafe' && (m.affects?.includes(path) ?? false));
+    if (field) out.set(path, field);
+  }
+  return out;
+})();
+
+function isLeftoverCarafeValue(path: string, state: FormState): boolean {
+  const field = CARAFE_FIELD_BY_PATH.get(path);
+  if (!field) return false;
+  return field.visibleWhen ? !field.visibleWhen(state) : false;
+}
+
 function infoForPath(path: string): PathInfo {
   const direct = PATH_INFO.get(path);
   if (direct) return direct;
@@ -228,6 +255,7 @@ function collectEntries(state: FormState): OrderedEntry[] {
   for (const [path, isTouched] of Object.entries(state.touched)) {
     if (isTouched !== true) continue;
     if (!(path in state.values)) continue;
+    if (isLeftoverCarafeValue(path, state)) continue;
     consider(path, state.values[path], true);
   }
 

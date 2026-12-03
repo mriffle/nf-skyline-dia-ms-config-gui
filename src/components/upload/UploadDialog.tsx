@@ -256,6 +256,8 @@ function isDiscardIssue(issue: UploadIssue): boolean {
     case 'list-truncated-to-string':
     case 'mode-ambiguity':
     case 'carafe-source-mismatch':
+    case 'null-read-as-false':
+    case 'carafe-multiple-inputs':
       return false;
   }
 }
@@ -273,6 +275,9 @@ function formatIssue(issue: UploadIssue): string {
     case 'ignored-param':
       return `${issue.path} — ignored (infrastructure or deprecated)`;
     case 'type-mismatch':
+      if (issue.gotType === 'null') {
+        return `${issue.path} — "= null" cannot be loaded into this field; the default is used instead`;
+      }
       return `${issue.path} — expected ${describeShape(issue.expected)}, got ${issue.gotType}`;
     case 'enum-mismatch':
       return `${issue.path} — not a valid value (allowed: ${issue.allowed.join(', ')})`;
@@ -295,6 +300,12 @@ function formatIssue(issue: UploadIssue): string {
       return `Both PDC inputs (${issue.pdcPaths.join(', ')}) and general inputs (${issue.generalPaths.join(', ')}) are present — picked PDC mode`;
     case 'carafe-source-mismatch':
       return `carafe.source = '${issue.sourceFromFile}' but data suggests '${issue.sourceInferred}'`;
+    case 'null-read-as-false':
+      return `${issue.path} — "= null" read as false (the workflow treats it as off)`;
+    case 'carafe-multiple-inputs': {
+      const others = issue.paths.filter((p) => p !== issue.used);
+      return `More than one Carafe input is set (${issue.paths.join(', ')}); the workflow allows one. ${issue.used} is used; ${others.join(', ')} will not be written unless you change the Carafe input source`;
+    }
   }
 }
 

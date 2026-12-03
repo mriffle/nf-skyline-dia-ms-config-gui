@@ -530,6 +530,42 @@ describe('UploadControl — issue surfacing', () => {
     expect(screen.getByText(/discarded/i)).toBeInTheDocument();
     expect(screen.getByText(/max_cpus/)).toBeInTheDocument();
   });
+
+  it('says in words what became of "= null" lines and of a second Carafe input', async () => {
+    const user = userEvent.setup();
+    render(<UploadControl />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(
+      input,
+      makeFile(
+        'nulls.config',
+        [
+          'params {',
+          "    search_engine = 'diann'",
+          "    fasta = '/db.fasta'",
+          '    skyline.document_name = null',
+          '    msconvert.do_demultiplex = null',
+          "    carafe.spectra_file = '/a.mzML'",
+          "    carafe.spectra_dir = '/train'",
+          '}',
+          '',
+        ].join('\n'),
+      ),
+    );
+    await waitFor(() => screen.getByRole('dialog'));
+
+    const text = screen.getByRole('dialog').textContent ?? '';
+    expect(text).toContain(
+      'skyline.document_name — "= null" cannot be loaded into this field; the default is used instead',
+    );
+    expect(text).toContain(
+      'msconvert.do_demultiplex — "= null" read as false (the workflow treats it as off)',
+    );
+    expect(text).toContain(
+      'More than one Carafe input is set (carafe.spectra_file, carafe.spectra_dir); the workflow allows one. ' +
+        'carafe.spectra_file is used; carafe.spectra_dir will not be written unless you change the Carafe input source',
+    );
+  });
 });
 
 describe('UploadControl — file picker plumbing', () => {

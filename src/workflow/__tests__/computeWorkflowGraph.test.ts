@@ -682,6 +682,24 @@ describe('computeWorkflowGraph — skyr report definitions', () => {
     expect(nodeById(g, 'process.skyline-reports')).toBeUndefined();
   });
 
+  it('both appear for the list the form stores', () => {
+    // skyline.skyr_file is a string-list field: the form and an upload both
+    // store an array, never a bare string.
+    const one = computeWorkflowGraph(
+      makeState({ values: { use_carafe: false, 'skyline.skyr_file': ['/reports/a.skyr'] } }),
+    );
+    expect(nodeById(one, 'input.skyr')?.label).toBe('a.skyr');
+    expect(nodeById(one, 'process.skyline-reports')).toBeDefined();
+    const two = computeWorkflowGraph(
+      makeState({ values: { use_carafe: false, 'skyline.skyr_file': ['/a.skyr', '/b.skyr'] } }),
+    );
+    expect(nodeById(two, 'input.skyr')?.label).toBe('2 files');
+    const none = computeWorkflowGraph(
+      makeState({ values: { use_carafe: false, 'skyline.skyr_file': [] } }),
+    );
+    expect(nodeById(none, 'input.skyr')).toBeUndefined();
+  });
+
   it('both appear when skyr is set', () => {
     const g = computeWorkflowGraph(
       makeState({ values: { use_carafe: false, 'skyline.skyr_file': '/r.skyr' } }),

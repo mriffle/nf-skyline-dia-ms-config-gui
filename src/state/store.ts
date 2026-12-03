@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Mode, SectionId } from '../params/paramMetadata';
 import { paramMetadata, type FormState } from '../params/paramMetadata';
+import { dropStaleNulls } from '../params/nullPolicy';
 import type { MetadataTable } from '../metadata/types';
 import {
   CURRENT_STORE_VERSION,
@@ -151,10 +152,18 @@ export const useStore = create<Store>()(
         storeVersion: s.storeVersion,
       }),
       migrate: (persisted, version) => {
-        if (version !== CURRENT_STORE_VERSION) {
-          return createDefaultState();
+        if (version === CURRENT_STORE_VERSION) return persisted as StoreState;
+        // v10 -> v11 keeps the draft. Before v11 an uploaded `x = null` was
+        // stored as a touched null, which the field validators reject.
+        const draft = persisted as Partial<StoreState> | null;
+        if (version === 10 && draft && draft.values && draft.touched) {
+          return {
+            ...(draft as StoreState),
+            ...dropStaleNulls(draft.values, draft.touched),
+            storeVersion: CURRENT_STORE_VERSION,
+          };
         }
-        return persisted as StoreState;
+        return createDefaultState();
       },
     }
   )

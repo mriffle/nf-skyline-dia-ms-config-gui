@@ -299,6 +299,9 @@ const ruleCarafePdcNFilesBound: CrossFieldRule = {
   id: 'carafe-pdc-n-files-bound',
   severity: 'error',
   check: (s) => {
+    // Only while the value is in use (and written): Carafe on, this source.
+    if (s.values['use_carafe'] !== true) return null;
+    if (s.values['carafe.source'] !== 'pdc-sample') return null;
     const n = s.values['carafe.pdc_n_files'];
     const total = s.values['pdc.n_raw_files'];
     if (typeof n !== 'number' || typeof total !== 'number') return null;
@@ -627,6 +630,45 @@ const ruleDiannSearchParamsManagedFlags: CrossFieldRule = {
   },
 };
 
+// 18a-2. diann-chrom-lib-tolerances-unused
+//
+// Mirrors the warning at the end of check_diann_search_params() in the
+// workflow's main.nf, with the gate of its caller: a DIA-NN search, not
+// msconvert_only, no empirical-library spectra. The three fields are hidden
+// in that state (their visibleWhen), but a value typed before the spectra
+// were cleared, or loaded from a file, is still written.
+const DIANN_CHROM_LIB_TOLERANCE_FIELDS: readonly string[] = [
+  'diann.chrom_lib_mass_acc',
+  'diann.chrom_lib_mass_acc_ms1',
+  'diann.chrom_lib_scan_window',
+];
+
+const ruleDiannChromLibTolerancesUnused: CrossFieldRule = {
+  id: 'diann-chrom-lib-tolerances-unused',
+  severity: 'warning',
+  check: (s) => {
+    const engine = s.values['search_engine'];
+    if (typeof engine !== 'string' || engine.toLowerCase() !== 'diann') return null;
+    if (s.values['msconvert_only'] === true) return null;
+    const narrow = s.values['chromatogram_library_spectra_dir'];
+    if (isNonEmptyString(narrow) || (Array.isArray(narrow) && narrow.length > 0)) return null;
+    const set = DIANN_CHROM_LIB_TOLERANCE_FIELDS.filter(
+      (p) => s.touched[p] === true && typeof s.values[p] === 'number',
+    );
+    if (set.length === 0) return null;
+    return {
+      message:
+        `${set.join(', ')} ${set.length === 1 ? 'is' : 'are'} set, but there is no ` +
+        'empirical-library search because no empirical-library spectra are given. The value' +
+        `${set.length === 1 ? ' is' : 's are'} still written to the config, and the workflow ` +
+        `ignores ${set.length === 1 ? 'it' : 'them'} with a warning. To remove ` +
+        `${set.length === 1 ? 'it' : 'them'}, delete the line${set.length === 1 ? '' : 's'} ` +
+        'with Edit in the config preview.',
+      fields: ['chromatogram_library_spectra_dir', ...set],
+    };
+  },
+};
+
 // 18b. vendor-raw-demultiplex
 //
 // Demultiplexing is done by msconvert, which vendor RAW skips. Deliberately not
@@ -828,6 +870,7 @@ export const crossFieldRules: readonly CrossFieldRule[] = Object.freeze([
   rulePanoramaImportPrereqs,
   ruleVendorRawEngine,
   ruleDiannSearchParamsManagedFlags,
+  ruleDiannChromLibTolerancesUnused,
   ruleVendorRawDemultiplex,
   ruleMsconvertOnlyVendorRaw,
   ruleQcReportFormatRequired,

@@ -440,15 +440,29 @@ describe('rule: carafe-pdc-requires-study', () => {
 
 describe('rule: carafe-pdc-n-files-bound', () => {
   const rule = ruleById('carafe-pdc-n-files-bound');
+  const PDC_SAMPLE = { use_carafe: true, 'carafe.source': 'pdc-sample' };
 
   it('fires when carafe.pdc_n_files > pdc.n_raw_files', () => {
     const r = rule.check(
       makeState({
         mode: 'pdc',
-        values: { 'carafe.pdc_n_files': 10, 'pdc.n_raw_files': 5 },
+        values: { ...PDC_SAMPLE, 'carafe.pdc_n_files': 10, 'pdc.n_raw_files': 5 },
       }),
     );
     expect(r).not.toBeNull();
+  });
+
+  it('stays silent for a value left behind: Carafe off, or another source', () => {
+    // Such a value is not written to the config (the emitter's Carafe gate).
+    const leftover = { 'carafe.pdc_n_files': 10, 'pdc.n_raw_files': 5 };
+    expect(
+      rule.check(makeState({ mode: 'pdc', values: { ...PDC_SAMPLE, use_carafe: false, ...leftover } })),
+    ).toBeNull();
+    expect(
+      rule.check(
+        makeState({ mode: 'pdc', values: { ...PDC_SAMPLE, 'carafe.source': 'pdc-files', ...leftover } }),
+      ),
+    ).toBeNull();
   });
 
   it('stays silent when carafe.pdc_n_files <= pdc.n_raw_files', () => {
@@ -456,7 +470,7 @@ describe('rule: carafe-pdc-n-files-bound', () => {
       rule.check(
         makeState({
           mode: 'pdc',
-          values: { 'carafe.pdc_n_files': 3, 'pdc.n_raw_files': 5 },
+          values: { ...PDC_SAMPLE, 'carafe.pdc_n_files': 3, 'pdc.n_raw_files': 5 },
         }),
       ),
     ).toBeNull();
@@ -464,7 +478,7 @@ describe('rule: carafe-pdc-n-files-bound', () => {
 
   it('stays silent when one of the two is unset', () => {
     expect(
-      rule.check(makeState({ values: { 'carafe.pdc_n_files': 3 } })),
+      rule.check(makeState({ values: { ...PDC_SAMPLE, 'carafe.pdc_n_files': 3 } })),
     ).toBeNull();
   });
 });
@@ -1190,9 +1204,73 @@ describe('rule: qc-report-format-required', () => {
 // Sanity: list length and unique IDs
 // ---------------------------------------------------------------------------
 
+describe('rule: diann-chrom-lib-tolerances-unused', () => {
+  const rule = ruleById('diann-chrom-lib-tolerances-unused');
+
+  it('is a warning: the workflow ignores the values, it does not stop', () => {
+    expect(rule.severity).toBe('warning');
+  });
+
+  it('fires when a chrom_lib value is set and there are no empirical-library spectra', () => {
+    const r = rule.check(
+      makeState({ values: { ...VALID_DIANN_GENERAL, 'diann.chrom_lib_mass_acc': 10 } }),
+    );
+    expect(r?.message).toMatch(/^diann\.chrom_lib_mass_acc is set, but there is no empirical-library search/);
+    // The spectra field first: the value fields are hidden in this state.
+    expect(r?.fields).toEqual(['chromatogram_library_spectra_dir', 'diann.chrom_lib_mass_acc']);
+  });
+
+  it('names every value that is set, and fires after the spectra field was cleared', () => {
+    const r = rule.check(
+      makeState({
+        values: {
+          ...VALID_DIANN_GENERAL,
+          chromatogram_library_spectra_dir: '',
+          'diann.chrom_lib_mass_acc': 10,
+          'diann.chrom_lib_scan_window': 7,
+        },
+      }),
+    );
+    expect(r?.message).toMatch(/^diann\.chrom_lib_mass_acc, diann\.chrom_lib_scan_window are set/);
+    expect(r?.fields).toEqual([
+      'chromatogram_library_spectra_dir',
+      'diann.chrom_lib_mass_acc',
+      'diann.chrom_lib_scan_window',
+    ]);
+  });
+
+  it('stays silent when empirical-library spectra are given', () => {
+    expect(
+      rule.check(
+        makeState({
+          values: {
+            ...VALID_DIANN_GENERAL,
+            chromatogram_library_spectra_dir: '/data/narrow',
+            'diann.chrom_lib_mass_acc': 10,
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('stays silent when no chrom_lib value is set', () => {
+    expect(rule.check(makeState({ values: { ...VALID_DIANN_GENERAL, 'diann.mass_acc': 10 } }))).toBeNull();
+  });
+
+  it('stays silent where the workflow does not check: another engine, msconvert_only', () => {
+    const leftover = { 'diann.chrom_lib_mass_acc': 10 };
+    expect(
+      rule.check(makeState({ values: { ...VALID_DIANN_GENERAL, search_engine: 'encyclopedia', ...leftover } })),
+    ).toBeNull();
+    expect(
+      rule.check(makeState({ values: { ...VALID_DIANN_GENERAL, msconvert_only: true, ...leftover } })),
+    ).toBeNull();
+  });
+});
+
 describe('crossFieldRules list', () => {
-  it('contains exactly 30 rules', () => {
-    expect(crossFieldRules.length).toBe(30);
+  it('contains exactly 31 rules', () => {
+    expect(crossFieldRules.length).toBe(31);
   });
 
   it('has unique rule IDs', () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { paramMetadata } from '../../params/paramMetadata';
+import { paramMetadata, type FormState } from '../../params/paramMetadata';
 import { schemaDerived } from '../../params/schemaDerived.generated';
+import { createDefaultState } from '../../state/formState';
+import { runValidation } from '../../validation/runValidation';
 import { mapToState, type UploadIssue } from '../mapToState';
 import type { ParsedEntry, ParsedValue } from '../types';
 
@@ -358,6 +360,24 @@ describe('mapToState — carafe inference', () => {
     // The explicit value wins in state.
     expect(r.state.values['carafe.source']).toBe('file');
   });
+
+  it('reports a file that sets more than one Carafe input', () => {
+    // The workflow rejects this; the form selects one and writes only that.
+    const r = mapToState([
+      e('carafe.spectra_dir', '/dir'),
+      e('carafe.spectra_file', '/a.mzML'),
+      e('search_engine', 'diann'),
+    ]);
+    expect(r.state.values['carafe.source']).toBe('file');
+    const hit = findIssue(r.report.issues, 'carafe-multiple-inputs');
+    expect(hit?.used).toBe('carafe.spectra_file');
+    expect([...(hit?.paths ?? [])].sort()).toEqual(['carafe.spectra_dir', 'carafe.spectra_file']);
+  });
+
+  it('does not report a single Carafe input', () => {
+    const r = mapToState([e('carafe.spectra_dir', '/dir'), e('carafe.spectra_glob', '*.raw')]);
+    expect(findIssue(r.report.issues, 'carafe-multiple-inputs')).toBeUndefined();
+  });
 });
 
 describe('mapToState — preserved outer blocks', () => {
@@ -402,7 +422,7 @@ describe('mapToState — touched semantics', () => {
 // parameter. Where null is the parameter's default the line sets nothing, so
 // it must load as "not set": no value, not touched, nothing for the
 // validator, the inference or the emitter to pick up.
-describe('mapToState — null on a parameter whose default is null', () => {
+describe('mapToState — null on a form parameter', () => {
   const TOLERANCE_FIELDS = [
     'diann.mass_acc',
     'diann.mass_acc_ms1',
@@ -425,9 +445,10 @@ describe('mapToState — null on a parameter whose default is null', () => {
     expect(r.report.loadedCount).toBe(1);
   });
 
-  it('does the same for every form field whose default is null, whatever its widget', () => {
-    // Every real schema path the form can write: direct entries plus the
-    // glob / regex paths reached through a virtual entry's `affects`.
+  it('applies one policy to null on every form field, whatever its widget', () => {
+    // Every real schema path the form can write, with its effective default:
+    // direct entries plus the glob / regex paths reached through a virtual
+    // entry's `affects`.
     const formPaths = new Map<string, unknown>();
     for (const meta of paramMetadata) {
       for (const p of meta.affects ?? []) {
@@ -440,29 +461,47 @@ describe('mapToState — null on a parameter whose default is null', () => {
       if (!schema) continue;
       formPaths.set(meta.path, meta.defaultOverride ?? schema.defaultValue);
     }
-    // Booleans have no null: there it stays a type mismatch, whatever the default.
-    const unsetByNull = ([p, d]: [string, unknown]): boolean =>
-      d === null && schemaDerived[p]?.shape.kind !== 'boolean';
-    const nullDefault = [...formPaths].filter(unsetByNull).map(([p]) => p);
-    const otherDefault = [...formPaths].filter((x) => !unsetByNull(x)).map(([p]) => p);
+    const seen = { unset: 0, readAsFalse: 0, dropped: 0, kept: 0 };
+    for (const [p, effectiveDefault] of formPaths) {
+      const r = mapToState([e(p, null)]);
+      const isBoolean = schemaDerived[p]?.shape.kind === 'boolean';
+      if (p === 'search_engine') {
+        // The one field where null is a value: no-search mode.
+        expect(r.state.values[p], p).toBe(null);
+        expect(r.state.touched[p], p).toBe(true);
+        seen.kept++;
+      } else if (isBoolean && effectiveDefault === true) {
+        // On by default, and null is falsy in the workflow.
+        expect(r.state.values[p], p).toBe(false);
+        expect(r.state.touched[p], p).toBe(true);
+        expect(issueKinds(r.report.issues), p).toEqual(['null-read-as-false']);
+        seen.readAsFalse++;
+      } else if (isBoolean || effectiveDefault === null) {
+        // The line sets nothing.
+        expect(p in r.state.values, p).toBe(false);
+        expect(p in r.state.touched, p).toBe(false);
+        expect(r.report.issues, p).toEqual([]);
+        expect(r.report.loadedCount, p).toBe(0);
+        seen.unset++;
+      } else {
+        // The form would write its own default in place of the null.
+        expect(p in r.state.values, p).toBe(false);
+        expect(p in r.state.touched, p).toBe(false);
+        expect(issueKinds(r.report.issues), p).toEqual(['type-mismatch']);
+        seen.dropped++;
+      }
+      // Whatever the policy, nothing loaded may fail its field's validator.
+      const loaded: FormState = {
+        ...r.state,
+        values: { ...createDefaultState().values, ...r.state.values },
+      };
+      expect(runValidation(loaded).fieldErrors, p).toEqual({});
+    }
     // Guard against the sweep going vacuous after a schema change.
-    expect(nullDefault.length).toBeGreaterThan(30);
-    expect(otherDefault.length).toBeGreaterThan(30);
-
-    for (const p of nullDefault) {
-      const r = mapToState([e(p, null)]);
-      expect(p in r.state.values, p).toBe(false);
-      expect(p in r.state.touched, p).toBe(false);
-      expect(r.report.issues, p).toEqual([]);
-      expect(r.report.loadedCount, p).toBe(0);
-    }
-    // Where the default is something else, null is not "unset": it loads as
-    // a value (for the validator to judge) or is discarded with an issue.
-    for (const p of otherDefault) {
-      const r = mapToState([e(p, null)]);
-      const loadedAsNull = r.state.values[p] === null && r.state.touched[p] === true;
-      expect(loadedAsNull || r.report.issues.length > 0, p).toBe(true);
-    }
+    expect(seen.kept).toBe(1);
+    expect(seen.unset).toBeGreaterThan(40);
+    expect(seen.readAsFalse).toBeGreaterThan(3);
+    expect(seen.dropped).toBeGreaterThan(15);
   });
 
   it('does not select PDC mode for pdc.study_id = null', () => {
@@ -489,25 +528,73 @@ describe('mapToState — null on a parameter whose default is null', () => {
     expect('carafe.source' in r.state.values).toBe(false);
   });
 
-  it('keeps null as a value where the default is something else', () => {
-    const r = mapToState([
-      e('search_engine', null),
-      e('diann.calibration_n_files', null),
-      // Schema default is null, but the real default (defaultOverride) is ['html'].
-      e('qc_report.report_format', null),
-    ]);
+  it('keeps null as a value on search_engine only', () => {
+    const r = mapToState([e('search_engine', null)]);
     expect(r.state.values['search_engine']).toBe(null);
     expect(r.state.touched['search_engine']).toBe(true);
-    expect(r.state.values['diann.calibration_n_files']).toBe(null);
-    expect(r.state.touched['diann.calibration_n_files']).toBe(true);
-    expect(r.state.values['qc_report.report_format']).toBe(null);
-    expect(r.state.touched['qc_report.report_format']).toBe(true);
+    expect(r.report.issues).toEqual([]);
   });
 
-  it('still reports null on a boolean as a type mismatch', () => {
-    const r = mapToState([e('use_vendor_raw', null)]);
-    expect(issueKinds(r.report.issues)).toEqual(['type-mismatch']);
-    expect('use_vendor_raw' in r.state.values).toBe(false);
+  it('drops null where the default is something else, and says so', () => {
+    const r = mapToState([
+      e('search_engine', 'diann'),
+      e('diann.calibration_n_files', null),
+      e('skyline.document_name', null),
+      e('diann.search_params', null),
+      // Schema default is null, but the form's default (defaultOverride) is ['html'].
+      e('qc_report.report_format', null),
+    ]);
+    const dropped = [
+      'diann.calibration_n_files',
+      'skyline.document_name',
+      'diann.search_params',
+      'qc_report.report_format',
+    ];
+    for (const p of dropped) {
+      expect(p in r.state.values, p).toBe(false);
+      expect(p in r.state.touched, p).toBe(false);
+    }
+    expect(r.report.issues.map((i) => ('path' in i ? [i.kind, i.path] : [i.kind]))).toEqual(
+      dropped.map((p) => ['type-mismatch', p]),
+    );
+    expect(r.report.loadedCount).toBe(1);
+  });
+
+  it('reads null on a boolean as off: not set, or false where the default is on', () => {
+    const r = mapToState([
+      // Written as null in the workflow's own nextflow.config.
+      e('use_vendor_raw', null),
+      e('msconvert_only', null),
+      // Off by default.
+      e('skyline.skip', null),
+      // On by default in the workflow; null turns them off there.
+      e('msconvert.do_demultiplex', null),
+      e('batch_report.skip', null),
+      // Off in the schema, on in the form (defaultOverride).
+      e('skyline.group_proteins', null),
+      // On in the schema, off in the form.
+      e('qc_report.skip', null),
+    ]);
+    for (const p of ['use_vendor_raw', 'msconvert_only', 'skyline.skip', 'qc_report.skip']) {
+      expect(p in r.state.values, p).toBe(false);
+      expect(p in r.state.touched, p).toBe(false);
+    }
+    const readAsFalse = ['msconvert.do_demultiplex', 'batch_report.skip', 'skyline.group_proteins'];
+    for (const p of readAsFalse) {
+      expect(r.state.values[p], p).toBe(false);
+      expect(r.state.touched[p], p).toBe(true);
+    }
+    expect(r.report.issues.map((i) => ('path' in i ? [i.kind, i.path] : [i.kind]))).toEqual(
+      readAsFalse.map((p) => ['null-read-as-false', p]),
+    );
+    expect(r.report.loadedCount).toBe(3);
+  });
+
+  it('leaves hidden parameters verbatim, null included', () => {
+    const r = mapToState([e('images.proteowizard', null)]);
+    expect(r.state.values['images.proteowizard']).toBe(null);
+    expect(r.state.touched['images.proteowizard']).toBe(true);
+    expect(issueKinds(r.report.issues)).toEqual(['hidden-param-preserved']);
   });
 
   it('still loads a value written on the same parameters', () => {

@@ -533,10 +533,101 @@ describe('emitConfig — affects-only paths (no direct ParamMeta)', () => {
 
   it('emits carafe glob/regex paths when Carafe is configured', () => {
     const state = makeState({
-      values: { 'carafe.spectra_glob': '*.d.zip' },
+      values: {
+        use_carafe: true,
+        'carafe.source': 'dir',
+        'carafe.spectra_dir': '/train',
+        'carafe.spectra_glob': '*.d.zip',
+      },
     });
     const out = emit(state);
-    expect(out).toContain("carafe.spectra_glob = '*.d.zip'");
+    expect(out).toContain("spectra_glob = '*.d.zip'");
+  });
+});
+
+describe('emitConfig — Carafe values left behind are not written', () => {
+  // The workflow runs Carafe whenever one of its four inputs is set and
+  // rejects two at once. The form keeps a value typed into a field that the
+  // toggle or the source selector has since hidden; the config must not.
+  const CARAFE_ON_FILE = {
+    use_carafe: true,
+    'carafe.source': 'file',
+    'carafe.spectra_file': '/train/a.mzML',
+    'carafe.carafe_fasta': '/train/carafe.fasta',
+    'carafe.cli_options': '-fdr 0.05',
+    'carafe.include_phosphorylation': true,
+    'carafe.max_mod_option': '-maxVar 2',
+  };
+
+  it('writes them while Carafe is on', () => {
+    const out = emit(makeState({ values: CARAFE_ON_FILE }));
+    expect(out).toContain("spectra_file = '/train/a.mzML'");
+    expect(out).toContain("carafe_fasta = '/train/carafe.fasta'");
+    expect(out).toContain("cli_options = '-fdr 0.05'");
+    expect(out).toContain('include_phosphorylation = true');
+    expect(out).toContain("max_mod_option = '-maxVar 2'");
+  });
+
+  it('writes no carafe parameter once Carafe is turned off', () => {
+    const out = emit(makeState({ values: { ...CARAFE_ON_FILE, use_carafe: false } }));
+    expect(out).not.toMatch(/carafe/);
+  });
+
+  it('covers every parameter behind the toggle', () => {
+    // One value per path in the toggle's `affects` list, each of a type its
+    // field takes; none may survive the toggle being off.
+    const everything: Record<string, unknown> = {
+      'carafe.source': 'dir',
+      'carafe.spectra_file': '/a.mzML',
+      'carafe.spectra_dir': '/dir',
+      'carafe.spectra_glob': '*.mzML',
+      'carafe.spectra_regex': '.*',
+      'carafe.pdc_files': ['a.raw'],
+      'carafe.pdc_n_files': 2,
+      'carafe.peptide_results_file': '/r.tsv',
+      'carafe.carafe_fasta': '/c.fasta',
+      'carafe.diann_fasta': '/d.fasta',
+      'carafe.cli_options': '-x',
+      'carafe.include_phosphorylation': true,
+      'carafe.include_oxidized_methionine': true,
+      'carafe.max_mod_option': '-maxVar 2',
+    };
+    const off = emit(makeState({ mode: 'pdc', values: { ...everything, use_carafe: false } }));
+    expect(off).not.toMatch(/carafe/);
+  });
+
+  it('writes only the input of the selected source', () => {
+    const both = {
+      use_carafe: true,
+      'carafe.spectra_file': '/train/a.mzML',
+      'carafe.spectra_dir': '/train',
+      'carafe.spectra_glob': '*.mzML',
+      'carafe.pdc_files': ['a.raw'],
+      'carafe.pdc_n_files': 2,
+    };
+    const asFile = emit(makeState({ values: { ...both, 'carafe.source': 'file' } }));
+    expect(asFile).toContain("spectra_file = '/train/a.mzML'");
+    expect(asFile).not.toMatch(/spectra_dir|spectra_glob|pdc_files|pdc_n_files/);
+
+    const asDir = emit(makeState({ values: { ...both, 'carafe.source': 'dir' } }));
+    expect(asDir).toContain("spectra_dir = '/train'");
+    expect(asDir).toContain("spectra_glob = '*.mzML'");
+    expect(asDir).not.toMatch(/spectra_file|pdc_files|pdc_n_files/);
+
+    const asSample = emit(makeState({ mode: 'pdc', values: { ...both, 'carafe.source': 'pdc-sample' } }));
+    expect(asSample).toContain('pdc_n_files = 2');
+    expect(asSample).not.toMatch(/spectra_file|spectra_dir|spectra_glob|pdc_files/);
+  });
+
+  it('leaves values in other hidden fields alone', () => {
+    // Only the Carafe parameters are gated. A DIA-NN value kept after the
+    // engine was changed is inert in the workflow and is still written.
+    const out = emit(
+      makeState({
+        values: { search_engine: 'encyclopedia', use_carafe: false, 'diann.calibration_n_files': 3 },
+      }),
+    );
+    expect(out).toContain('diann.calibration_n_files = 3');
   });
 });
 

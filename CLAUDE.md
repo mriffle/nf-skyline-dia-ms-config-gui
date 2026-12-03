@@ -61,13 +61,14 @@ npm run update-schema  # fetch latest schema from mriffle/nf-skyline-dia-ms@main
     │   ├── schemaTypes.ts              types for the schema-derived module
     │   ├── schemaDerived.generated.ts  AUTO-GENERATED, committed; never hand-edit
     │   ├── sections.ts                 10 ordered UI sections
-    │   └── paramMetadata.ts            hand-authored UX overlay; PRIMARY edit target
+    │   ├── paramMetadata.ts            hand-authored UX overlay; PRIMARY edit target
+    │   └── nullPolicy.ts               what `x = null` means per field (upload + draft migration)
     ├── state/
     │   ├── formState.ts                StoreState type, default factory
     │   └── store.ts                    Zustand store + persist middleware
     ├── validation/
     │   ├── fieldSchemas.ts             Zod schemas per widget kind
-    │   ├── crossFieldRules.ts          30 hand-authored cross-field rules
+    │   ├── crossFieldRules.ts          31 hand-authored cross-field rules
     │   ├── runValidation.ts            entry point: state → ValidationReport
     │   └── types.ts
     ├── emit/
@@ -118,6 +119,8 @@ npm run update-schema  # fetch latest schema from mriffle/nf-skyline-dia-ms@main
     ├── hooks/                          useFieldValue, useValidation, useFormState
     └── lib/
         ├── download.ts, clipboard.ts
+        ├── goToField.ts                scroll to a field from the banner / the graph,
+        │                               turning advanced options on when needed — see §5
         ├── formatDefault.ts            renders schema defaults for hints/placeholders
         └── spectraFormat.ts            shared file-extension classifier (raw / mzml / dzip)
                                         used by both computeWorkflowGraph and the wizard
@@ -288,9 +291,15 @@ paths that would become invisible.
 
 If you change what's pre-seeded, bump `CURRENT_STORE_VERSION` so the
 `persist.migrate` step resets stale browser drafts to the new default.
-(Currently `10` — v10 pre-seeded `msconvert.do_demultiplex`; v9 changed
+(Currently `11`; v10 pre-seeded `msconvert.do_demultiplex`; v9 changed
 batch-map entries from `{name, path}` to `{name, paths[]}`; v8 added the
 persisted `metadata` table, see §12.)
+
+v11 is the one version with a real migration: a v10 draft is **kept**, and
+`dropStaleNulls` (`params/nullPolicy.ts`) removes the touched nulls that an
+upload used to store and no longer does (§9, Value coercion). Any older
+version still resets. Write a migration like it, instead of a reset, when a
+change makes some stored values invalid but leaves the shape alone.
 
 ### 4. Emit-only-touched invariant (DO NOT BREAK)
 
@@ -307,6 +316,25 @@ an **override** file. Schema defaults are shown in the UI as placeholder
 For `alwaysEmit` params: the emitter takes the value from
 `state.values[path]` if present (even when not touched — e.g. seeded by
 `createDefaultState`), otherwise falls back to `getEffectiveDefault(meta)`.
+
+**Touched is not "shown".** `collectEntries` does not look at `visibleWhen`:
+a value typed into a field that another setting has since hidden stays in
+the store and is **still written** (engine-specific parameters after the
+engine was changed, `panorama.*` after upload was turned off, QC and Skyline
+children after a skip). The workflow ignores those, as far as checked. Only a
+mode switch clears such values (§2).
+
+**The one exception is Carafe** (`isLeftoverCarafeValue` in `emitConfig.ts`).
+The workflow runs Carafe whenever one of its four inputs is set, and rejects
+two at once, so a leftover here changes what runs. A path in the `use_carafe`
+entry's `affects` list is written only while its field is shown: Carafe on,
+and for the four inputs and the glob / regex the matching `carafe.source`.
+The values stay in the store, so turning Carafe back on restores them. The
+gate reads the fields' own `visibleWhen`; for `carafe.spectra_glob` /
+`_regex` that is the glob-regex pair's, not the toggle's (the toggle lists
+them in `affects` too, and is what `VIRTUAL_PARENT_BY_AFFECTED_PATH`
+returns). If a new parameter can switch a workflow branch on by merely being
+set, gate it the same way; do not rely on its field being hidden.
 
 Verbatim text in `state.preservedOuterText` (captured from a previously
 uploaded config — see §9) is appended after the closing `}` of
@@ -357,7 +385,7 @@ Two layers, both running on every state change:
 
 1. **Per-widget Zod schemas** (`fieldSchemas.ts`) — applied only to *visible*
    and *touched* fields. Type-shape correctness.
-2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 30 rules, each
+2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 31 rules, each
    with `id`, `severity: 'error' | 'warning'`, and a `check(state)` returning
    `null` or `{ message, fields }`. Rule IDs are stable and referenced by
    tests. Rules 20-26 are the metadata-membership rules (`metadata-*-valid`):
@@ -390,6 +418,17 @@ or that would break one of its DIA-NN steps). Whole-token match. The issue's
 when empirical-library spectra are set. The flag list is copied from the
 workflow; keep the two in sync.
 
+`diann-chrom-lib-tolerances-unused` (a **warning**) mirrors the `log.warn`
+at the end of the same workflow function, with its caller's gate: a DIA-NN
+search, not `msconvert_only`, no empirical-library spectra, and at least one
+`diann.chrom_lib_*` value set. Those three fields are hidden in that state,
+so the issue's first field is `chromatogram_library_spectra_dir` and the
+message says how to remove the values (Edit in the config preview).
+
+Rules read `state.values` whatever the visibility of the field. A rule on a
+Carafe parameter must gate on `use_carafe` and on `carafe.source`, as the
+emitter does (§4), or it reports a value that is not written.
+
 `runValidation(state) → ValidationReport`. The download / copy buttons
 gate on `report.isDownloadable` (no error-severity issues anywhere).
 Warnings render in the summary but do not block.
@@ -398,14 +437,28 @@ Warnings render in the summary but do not block.
 only, never at the tier, so a blocking error can sit on an advanced-tier
 field while "Show advanced options" is off and the field is not rendered
 (typical after an upload: an old `diann.search_params` holding `--mass-acc`).
-`ValidationSummary` takes a `revealAdvanced` prop for this. With it set,
-clicking an issue that names, anywhere in its `fields`, an advanced field
-that only the toggle keeps off the page turns `store.showAdvanced` on
-(inside `flushSync`, so the field is rendered before the lookup) and then
-scrolls to `fields[0]` as before. `FormPane` sets the prop; the wizard's
-Review screen does not, because it has no form behind it and the wizard
-never flips `store.showAdvanced` (§10). A field hidden by `visibleWhen`
-stays hidden, and the toggle is left alone when it would reveal nothing.
+`ValidationSummary` takes a `revealAdvanced` prop for this, and passes the
+issue's `fields` to `goToField` (`src/lib/goToField.ts`). With the option
+set, an issue that names, anywhere in its `fields`, an advanced field that
+only the toggle keeps off the page turns `store.showAdvanced` on (inside
+`flushSync`, so the field is rendered before the lookup). `goToField` then
+scrolls to **the first named field that is on the page**, not to
+`fields[0]`: a rule can name a field its own condition hides
+(`panorama-import-prereqs` fires exactly when `panorama.import_skyline` is
+hidden). `FormPane` sets the prop; the wizard's Review screen does not,
+because it has no form behind it and the wizard never flips
+`store.showAdvanced` (§10). A field hidden by `visibleWhen` stays hidden,
+and the toggle is left alone when it would reveal nothing. The workflow
+graph's click-to-focus (§7) goes through the same function.
+
+`useFormState()` and `useValidation()` (`src/hooks/useValidation.ts`) hand
+the predicates `preservedOuterText` as well as mode / values / touched.
+Build a `FormState` for a `visibleWhen` any other way and
+`noPreservedProfiles` silently reads "no profiles block".
+
+A field that can be required (`requiredWhen`) must be `tier: 'common'`
+(tested in `requiredWhen.test.ts`; `qc_report.report_format` is the listed
+exception, being pre-seeded with a valid value).
 Don't swap this for "render an advanced field while it has an error": the
 field would unmount on the keystroke that clears the error, mid-edit.
 
@@ -526,7 +579,9 @@ filename when set.
 (also keyboard-activatable via Enter/Space). A click scrolls the matching
 `#field-<path>` into view, focuses the first input within it, and briefly
 flashes the field's background (`.wf-field-flash` keyframes in
-`index.css`). Process and output nodes have no `formPath` and remain
+`index.css`). It goes through `goToField` with `revealAdvanced`, so a node
+whose field is advanced-tier (`skyline.template_file`, `skyline.skyr_file`)
+turns "Show advanced options" on first. Process and output nodes have no `formPath` and remain
 non-interactive. The Carafe-input node has a special fallback: when
 `carafe.source` is unset, its `formPath` is `'carafe.source'` itself
 (the source-selector dropdown) so the click always lands somewhere
@@ -764,27 +819,31 @@ change `affects` semantics, update both.
 **Value coercion** is shape-driven against `schemaDerived[path].shape`:
 - `boolean`, `integer`, `number`, `string`, `enum`: strict; mismatches
   drop the value with a `type-mismatch` / `enum-mismatch` issue.
-- `null` on a form parameter **whose default is null** means "not set"
-  (`nullMeansUnset` in `mapToState.ts`): nothing is loaded for it — no
-  value, no `touched`, no issue, not counted in `loadedCount` — exactly as
-  if the line were absent, so it is **not written back** on emit. `= null`
-  is how the workflow's own `nextflow.config` writes an unset parameter
-  (46 form fields, the six DIA-NN tolerance fields among them), and the
-  output is an override file: such a line overrides nothing. It must not
-  load as a touched null, because everything keyed on `values` / `touched`
-  would read it as set: the per-field validators (which reject null), mode
-  inference (`pdc.study_id = null` selected PDC mode), Carafe inference, the
-  wizard's `touched`-based radios. "Default is null" means the schema
-  default is null and the `ParamMeta` has no `defaultOverride`
-  (`qc_report.report_format` is `['html']`, so it does not qualify).
-- Where the default is something else, `null` is a real value: it is kept
-  for the non-boolean shapes (`search_engine = null` is "no-search mode"
-  and is emitted as such) and the per-field validator, for every widget
-  that has one, then rejects it except on `search_engine`, which blocks
-  download. On a boolean,
-  `null` is a `type-mismatch` whatever the default. Hidden-preserved params
-  are not affected by any of this: they load and re-emit verbatim, null
-  included.
+- `null` on a form parameter is decided by `nullPolicy(path, schema)` in
+  `src/params/nullPolicy.ts`, before `coerce` runs. `= null` is how the
+  workflow's own `nextflow.config` writes an unset parameter, so such lines
+  are common. A touched null must not sit in the store: everything keyed on
+  `values` / `touched` would read it as set (the per-field validators, which
+  reject null and block download; mode inference, where `pdc.study_id =
+  null` selected PDC mode; Carafe inference; the wizard's radios). Four
+  outcomes:
+  - **value** — `search_engine` only (`NULL_VALUED_PARAM_PATHS`): null is
+    no-search mode, loaded and emitted as such.
+  - **unset** — nothing is loaded: no value, no `touched`, no issue, not
+    counted in `loadedCount`, so not written back. For a non-boolean whose
+    schema default is null and whose `ParamMeta` has no `defaultOverride`
+    (the line overrides nothing), and for a boolean the form shows as off.
+  - **false** — a boolean the form shows as on (`getEffectiveDefault` is
+    `true`: `msconvert.do_demultiplex`, `batch_report.skip`,
+    `skyline.group_proteins`, …). Null is falsy in the workflow, so `false`
+    is loaded and touched, with a `null-read-as-false` note.
+  - **reject** — any other field, where the form would write its own default
+    in place of the null (`skyline.document_name`, `diann.search_params`,
+    `qc_report.report_format`, whose override is `['html']`). The line is
+    dropped with a `type-mismatch` issue, shown as discarded.
+  Hidden-preserved params are not affected by any of this: they load and
+  re-emit verbatim, null included. The same policy cleans a saved draft
+  (§3, v11).
 - Range bounds are non-fatal: keep the value, record `range-violation`.
 - `string-or-list` coerces based on the matching widget kind. List-storing
   widgets (`string-list` AND `multi-enum`, e.g. `qc_report.report_format`)
@@ -818,7 +877,7 @@ between explicit `carafe.source` and the inferred value is reported as
 **Touched semantics**: every successfully loaded path becomes
 `touched: true`. The user committed to the value by writing it in the
 file. This includes `alwaysEmit`-eligible paths if they appear. A `null`
-that means "not set" (see Value coercion) is not loaded, so not touched.
+that is unset or rejected (see Value coercion) is not loaded, so not touched.
 
 **`UploadReport` issue kinds**:
 - *Discarded* (red in the dialog): `unknown-param`, `ignored-param`,
@@ -827,7 +886,10 @@ that means "not set" (see Value coercion) is not loaded, so not touched.
   state and re-emitted into the params { } "preserved" sub-block.
 - *Loaded with notes* (amber): `range-violation`,
   `string-coerced-to-list`, `list-truncated-to-string`,
-  `mode-ambiguity`, `carafe-source-mismatch`.
+  `mode-ambiguity`, `carafe-source-mismatch`, `null-read-as-false`,
+  `carafe-multiple-inputs` (the file sets more than one of the four Carafe
+  inputs; the form selects one source and the emitter writes only that
+  input, §4, so the note names the ones that will not be written).
 - Plus parse-time `duplicates` (amber), `preservedOuterBlocks` (info /
   sky-blue — covers both braced blocks AND directives like
   `includeConfig`), and `ignoredTopLevelAssignments` (amber) rendered
@@ -1423,9 +1485,14 @@ When you add an `alwaysEmit` field:
   section's `DIA-NN` group. Nothing is pre-seeded and none is `alwaysEmit`:
   unset means "the workflow calibrates", so an untouched field must emit
   nothing. Visibility differs on purpose. The three wide-window fields use
-  `diannToleranceRelevant`: DIA-NN is the engine, **or** Carafe is on without a
+  `workflowRunsDiann`: DIA-NN is the engine, **or** Carafe is on without a
   peptide-results file, because Carafe's own DIA-NN search runs whatever the
-  engine is and takes these values when all three are set. The `chrom_lib_*`
+  engine is and takes these values when all three are set. `images.diann` and
+  `diann.fasta_digest_params` use the same predicate: Carafe's library
+  prediction and search run in that image and with those digest flags
+  (`workflows/carafe.nf`). `diann.fasta_digest_params` is still `alwaysEmit`
+  for DIA-NN searches only, so a Carafe config for another engine shows the
+  field with its default hint and writes it only when edited. The `chrom_lib_*`
   fields use `diannNarrowSearch` (DIA-NN and empirical-library spectra set).
   The wizard shows the wide ones on the Search engine screen and the
   `chrom_lib_*` ones on the Empirical library screen as well, since the
@@ -1471,11 +1538,15 @@ When you add an `alwaysEmit` field:
 | Metadata parse/validate/serialize    | YES     | Delimiter sniff, quotes, trim/dedup/Replicate-first, round-trip — §12 |
 | Metadata picker widgets + pane       | YES     | Free-text fallback vs constrained picker; spreadsheet + download/clear |
 | Metadata membership rules            | YES     | One firing + one silent per `metadata-*-valid` rule |
-| Upload of `= null` lines             | YES     | Unset when the default is null (every form field swept), a value or a mismatch otherwise; loads downloadable |
-| Validation banner → field            | YES     | Click reveals advanced fields then scrolls; `visibleWhen` and the wizard Review screen left alone |
+| Upload of `= null` lines             | YES     | One policy swept over every form field (value / unset / false / reject); whatever loads passes its validator and is downloadable |
+| Validation banner → field            | YES     | Click reveals advanced fields then scrolls to the first named field on the page; `visibleWhen` and the wizard Review screen left alone |
+| Graph node → field                   | YES     | Same path as the banner; advanced targets are revealed |
+| Carafe emit gate                     | YES     | Every path behind the toggle, each source, restore on re-enable; other hidden fields still written |
+| Store migration v10 → v11            | YES     | Draft kept, stale nulls removed; older versions reset |
+| Fields under a preserved `profiles`  | YES     | Hidden and not validated (hooks pass `preservedOuterText`) |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **677 tests across 33 files**. Run `npm test` before pushing.
+Current count: **715 tests across 33 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

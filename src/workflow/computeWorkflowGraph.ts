@@ -359,7 +359,8 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     });
   }
 
-  const skyrSlot = summarizeStringPath(state.values['skyline.skyr_file']);
+  // The form stores a list (string-list widget); a bare string is accepted too.
+  const skyrSlot = summarizeStringList(state.values['skyline.skyr_file']);
   const skyrFilled = skyrSlot.filled;
   if (!skylineSkip && !msconvertOnly && skyrFilled) {
     addNode(g, {

@@ -25,7 +25,9 @@ export interface StoreState extends FormState {
 //   v10: msconvert.do_demultiplex pre-seeded to true (the workflow default) so
 //        the toggle and the vendor-raw-demultiplex rule see the value the
 //        workflow would actually use.
-export const CURRENT_STORE_VERSION = 10;
+//   v11: no change of shape. A v10 draft is kept and migrated: nulls that an
+//        upload no longer loads (params/nullPolicy.ts) are removed from it.
+export const CURRENT_STORE_VERSION = 11;
 
 export const createDefaultState = (): StoreState => ({
   mode: 'general',

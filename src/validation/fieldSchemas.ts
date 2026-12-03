@@ -12,7 +12,7 @@
 
 import { z, type ZodTypeAny } from 'zod';
 import type { ParamMeta, Widget } from '../params/paramMetadata';
-import { getSchemaEntry } from '../params/paramMetadata';
+import { NULL_VALUED_PARAM_PATHS, getSchemaEntry } from '../params/paramMetadata';
 
 // ---------------------------------------------------------------------------
 // Widget -> schema builders
@@ -60,7 +60,7 @@ function enumSchema(meta: ParamMeta): ZodTypeAny {
     const base = z.enum(values as unknown as [string, ...string[]], {
       errorMap: () => ({ message: 'Pick one of the allowed values.' }),
     });
-    if (meta.path === 'search_engine') {
+    if (NULL_VALUED_PARAM_PATHS.has(meta.path)) {
       return z.union([base, z.null()]);
     }
     return base;

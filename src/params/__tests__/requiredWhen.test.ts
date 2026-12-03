@@ -127,3 +127,57 @@ describe('requiredWhen predicates', () => {
     expect(withRequired).toHaveLength(11);
   });
 });
+
+describe('required fields and the advanced tier', () => {
+  // A field that can be required must not sit behind "Show advanced options":
+  // the user would be told to fill something that is not on the page.
+  const ALLOWED = new Set([
+    // Pre-seeded with a valid value (['html']); only emptied by hand, with
+    // advanced options on.
+    'qc_report.report_format',
+  ]);
+
+  it('no field with requiredWhen is advanced-tier', () => {
+    const offenders = paramMetadata
+      .filter((m) => m.requiredWhen && m.tier === 'advanced' && !ALLOWED.has(m.path))
+      .map((m) => m.path);
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('visibility of the fields the workflow reads for any DIA-NN step', () => {
+  // Carafe's own library prediction and DIA-NN search run whatever the search
+  // engine is, in the DIA-NN image and with the FASTA digest parameters.
+  const FIELDS = ['images.diann', 'diann.fasta_digest_params'];
+  const visible = (path: string, values: Record<string, unknown>): boolean =>
+    findMeta(path).visibleWhen?.(makeState('general', values)) ?? true;
+
+  it.each(FIELDS)('%s is shown for a DIA-NN search', (path) => {
+    expect(visible(path, { search_engine: 'diann', use_carafe: false })).toBe(true);
+  });
+
+  it.each(FIELDS)('%s is shown for another engine when Carafe runs its DIA-NN steps', (path) => {
+    expect(visible(path, { search_engine: 'encyclopedia', use_carafe: true })).toBe(true);
+    expect(visible(path, { search_engine: 'cascadia', use_carafe: true })).toBe(true);
+  });
+
+  it.each(FIELDS)('%s is hidden when no DIA-NN step runs', (path) => {
+    expect(visible(path, { search_engine: 'encyclopedia', use_carafe: false })).toBe(false);
+    // Carafe given peptide results runs no DIA-NN.
+    expect(
+      visible(path, {
+        search_engine: 'encyclopedia',
+        use_carafe: true,
+        'carafe.peptide_results_file': '/results.tsv',
+      }),
+    ).toBe(false);
+  });
+
+  it('diann.fasta_digest_params is always written for DIA-NN searches only', () => {
+    const ae = findMeta('diann.fasta_digest_params').alwaysEmit;
+    const when = (values: Record<string, unknown>): boolean =>
+      typeof ae === 'function' ? ae(makeState('general', values)) : ae === true;
+    expect(when({ search_engine: 'diann' })).toBe(true);
+    expect(when({ search_engine: 'encyclopedia', use_carafe: true })).toBe(false);
+  });
+});

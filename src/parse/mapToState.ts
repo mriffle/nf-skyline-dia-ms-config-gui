@@ -15,8 +15,9 @@
 //   - Unknown / hidden / ignored params are dropped with an issue.
 //   - Type / enum / range failures drop the value with an issue. Range
 //     violations are non-fatal — value is kept, validator will warn too.
-//   - `x = null` on a form parameter whose default is null is "not set":
-//     nothing is loaded for it (see nullMeansUnset).
+//   - `x = null` on a form parameter follows params/nullPolicy.ts: not set
+//     where null is the default, false for a boolean that is on by default,
+//     dropped with an issue where the form would write something else.
 
 import {
   IGNORED_PARAM_PATHS,
@@ -26,6 +27,7 @@ import {
   type Mode,
   type ParamMeta,
 } from '../params/paramMetadata';
+import { nullPolicy } from '../params/nullPolicy';
 import { schemaDerived } from '../params/schemaDerived.generated';
 import type { SchemaDerivedEntry, SchemaShape } from '../params/schemaTypes';
 import type { ParsedEntry, ParsedValue, PreservedOuterBlock } from './types';
@@ -78,7 +80,12 @@ export type UploadIssue =
       kind: 'carafe-source-mismatch';
       sourceFromFile: string;
       sourceInferred: string;
-    };
+    }
+  // `x = null` on a boolean the form shows as on by default: loaded as false.
+  | { kind: 'null-read-as-false'; path: string; line: number }
+  // More than one of the four Carafe inputs is set. The workflow allows one;
+  // the form selects `used` and does not write the others.
+  | { kind: 'carafe-multiple-inputs'; paths: readonly string[]; used: string };
 
 export interface UploadReport {
   readonly loadedCount: number;
@@ -152,23 +159,6 @@ function classify(path: string): Classification {
   return { kind: 'unknown' };
 }
 
-// `x = null` is how the workflow's nextflow.config writes an unset parameter.
-// Where null is the parameter's own default the line sets nothing, so it is
-// treated like an absent line: no value, not touched, not emitted. Loading
-// it as a touched null would make it read as "set" to everything keyed on
-// values / touched (per-field validation, mode and Carafe inference, the
-// wizard's radio selection). Null stays a real value where the default is
-// something else — `search_engine = null` is no-search mode — and stays a
-// type mismatch for a boolean.
-function nullMeansUnset(path: string, schema: SchemaDerivedEntry): boolean {
-  if (schema.defaultValue !== null) return false;
-  if (schema.shape.kind === 'boolean') return false;
-  // A defaultOverride is the effective default where the schema declares
-  // none (qc_report.report_format is ['html']).
-  const override = paramMetadataByPath[path]?.defaultOverride;
-  return override === undefined || override === null;
-}
-
 // ---------------------------------------------------------------------------
 // Value coercion
 // ---------------------------------------------------------------------------
@@ -213,8 +203,8 @@ function coerce(
         const extras = checkRange(path, rawValue, schema, line);
         return { ok: true, value: rawValue, extraIssues: extras };
       }
-      // Null is kept as a value here; for a form parameter whose default
-      // is null it never gets this far (nullMeansUnset).
+      // Null gets this far for hidden-preserved params only, which load
+      // verbatim; for a form parameter params/nullPolicy.ts decides first.
       if (rawValue === null) return { ok: true, value: null };
       return failType(path, shape, rawValue, line);
     }
@@ -444,6 +434,10 @@ const CARAFE_SOURCE_BY_FIELD: ReadonlyMap<string, string> = new Map([
   ['carafe.pdc_n_files', 'pdc-sample'],
 ]);
 
+function carafeInputIsSet(values: Record<string, unknown>, field: string): boolean {
+  return field in values && values[field] !== null && values[field] !== undefined;
+}
+
 interface CarafeInference {
   readonly enabled: boolean;
   readonly source: string | null;
@@ -466,7 +460,7 @@ function inferCarafe(
   }
   let inferredSource: string | null = null;
   for (const [field, src] of CARAFE_SOURCE_BY_FIELD) {
-    if (field in values && values[field] !== null && values[field] !== undefined) {
+    if (carafeInputIsSet(values, field)) {
       inferredSource = src;
       break;
     }
@@ -556,12 +550,24 @@ export function mapToState(
         continue;
       case 'hidden-preserved':
       case 'ok': {
-        if (
-          cls.kind === 'ok' &&
-          entry.value === null &&
-          nullMeansUnset(entry.path, cls.schema)
-        ) {
-          continue;
+        // `x = null` is how the workflow's nextflow.config writes an unset
+        // parameter. A touched null would read as "set" to everything keyed
+        // on values / touched (field validation, mode and Carafe inference,
+        // the wizard's radios), so only search_engine keeps one.
+        if (cls.kind === 'ok' && entry.value === null) {
+          const policy = nullPolicy(entry.path, cls.schema);
+          if (policy === 'unset') continue;
+          if (policy === 'reject') {
+            issues.push(failType(entry.path, cls.schema.shape, null, entry.line).issue);
+            continue;
+          }
+          if (policy === 'false') {
+            values[entry.path] = false;
+            touched[entry.path] = true;
+            loadedCount++;
+            issues.push({ kind: 'null-read-as-false', path: entry.path, line: entry.line });
+            break;
+          }
         }
         const meta = cls.kind === 'ok' ? cls.meta : undefined;
         const result = coerce(entry.path, entry.value, cls.schema, meta, entry.line);
@@ -614,6 +620,17 @@ export function mapToState(
       sourceFromFile: carafe.explicitSourceMismatch.fromFile,
       sourceInferred: carafe.explicitSourceMismatch.inferred,
     });
+  }
+  // The emitter writes only the input of the selected source, so say which
+  // ones a file with several loses.
+  if (carafe.enabled && carafe.source !== null) {
+    const setInputs = [...CARAFE_SOURCE_BY_FIELD.keys()].filter((f) =>
+      carafeInputIsSet(values, f),
+    );
+    const used = setInputs.find((f) => CARAFE_SOURCE_BY_FIELD.get(f) === carafe.source);
+    if (setInputs.length > 1 && used !== undefined) {
+      issues.push({ kind: 'carafe-multiple-inputs', paths: setInputs, used });
+    }
   }
 
   // Outer-block preservation. Concatenate verbatim slices in source
