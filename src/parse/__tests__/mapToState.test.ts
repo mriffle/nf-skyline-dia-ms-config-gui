@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { paramMetadata } from '../../params/paramMetadata';
+import { schemaDerived } from '../../params/schemaDerived.generated';
 import { mapToState, type UploadIssue } from '../mapToState';
 import type { ParsedEntry, ParsedValue } from '../types';
 
@@ -393,5 +395,125 @@ describe('mapToState — touched semantics', () => {
       max_cpus: true,
       use_carafe: true,
     });
+  });
+});
+
+// `x = null` is how the workflow's own nextflow.config writes an unset
+// parameter. Where null is the parameter's default the line sets nothing, so
+// it must load as "not set": no value, not touched, nothing for the
+// validator, the inference or the emitter to pick up.
+describe('mapToState — null on a parameter whose default is null', () => {
+  const TOLERANCE_FIELDS = [
+    'diann.mass_acc',
+    'diann.mass_acc_ms1',
+    'diann.scan_window',
+    'diann.chrom_lib_mass_acc',
+    'diann.chrom_lib_mass_acc_ms1',
+    'diann.chrom_lib_scan_window',
+  ];
+
+  it('leaves the DIA-NN tolerance fields unset, with nothing to report', () => {
+    const r = mapToState([
+      e('search_engine', 'diann'),
+      ...TOLERANCE_FIELDS.map((p) => e(p, null)),
+    ]);
+    for (const p of TOLERANCE_FIELDS) {
+      expect(p in r.state.values, p).toBe(false);
+      expect(p in r.state.touched, p).toBe(false);
+    }
+    expect(r.report.issues).toEqual([]);
+    expect(r.report.loadedCount).toBe(1);
+  });
+
+  it('does the same for every form field whose default is null, whatever its widget', () => {
+    // Every real schema path the form can write: direct entries plus the
+    // glob / regex paths reached through a virtual entry's `affects`.
+    const formPaths = new Map<string, unknown>();
+    for (const meta of paramMetadata) {
+      for (const p of meta.affects ?? []) {
+        const schema = schemaDerived[p];
+        if (schema && !formPaths.has(p)) formPaths.set(p, schema.defaultValue);
+      }
+    }
+    for (const meta of paramMetadata) {
+      const schema = schemaDerived[meta.path];
+      if (!schema) continue;
+      formPaths.set(meta.path, meta.defaultOverride ?? schema.defaultValue);
+    }
+    // Booleans have no null: there it stays a type mismatch, whatever the default.
+    const unsetByNull = ([p, d]: [string, unknown]): boolean =>
+      d === null && schemaDerived[p]?.shape.kind !== 'boolean';
+    const nullDefault = [...formPaths].filter(unsetByNull).map(([p]) => p);
+    const otherDefault = [...formPaths].filter((x) => !unsetByNull(x)).map(([p]) => p);
+    // Guard against the sweep going vacuous after a schema change.
+    expect(nullDefault.length).toBeGreaterThan(30);
+    expect(otherDefault.length).toBeGreaterThan(30);
+
+    for (const p of nullDefault) {
+      const r = mapToState([e(p, null)]);
+      expect(p in r.state.values, p).toBe(false);
+      expect(p in r.state.touched, p).toBe(false);
+      expect(r.report.issues, p).toEqual([]);
+      expect(r.report.loadedCount, p).toBe(0);
+    }
+    // Where the default is something else, null is not "unset": it loads as
+    // a value (for the validator to judge) or is discarded with an issue.
+    for (const p of otherDefault) {
+      const r = mapToState([e(p, null)]);
+      const loadedAsNull = r.state.values[p] === null && r.state.touched[p] === true;
+      expect(loadedAsNull || r.report.issues.length > 0, p).toBe(true);
+    }
+  });
+
+  it('does not select PDC mode for pdc.study_id = null', () => {
+    const r = mapToState([
+      e('pdc.study_id', null),
+      e('pdc.n_raw_files', null),
+      e('quant_spectra_dir', '/data/wide'),
+    ]);
+    expect(r.state.mode).toBe('general');
+    expect(r.report.modeAmbiguous).toBe(false);
+    expect(r.report.issues).toEqual([]);
+  });
+
+  it('does not turn Carafe on for carafe.* lines that are all null', () => {
+    const r = mapToState([
+      e('carafe.spectra_file', null),
+      e('carafe.spectra_dir', null),
+      e('carafe.spectra_regex', null),
+      e('carafe.pdc_n_files', null),
+      e('fasta', '/db.fasta'),
+    ]);
+    expect(r.state.values['use_carafe']).toBe(false);
+    expect(r.report.inferredCarafeEnabled).toBe(false);
+    expect('carafe.source' in r.state.values).toBe(false);
+  });
+
+  it('keeps null as a value where the default is something else', () => {
+    const r = mapToState([
+      e('search_engine', null),
+      e('diann.calibration_n_files', null),
+      // Schema default is null, but the real default (defaultOverride) is ['html'].
+      e('qc_report.report_format', null),
+    ]);
+    expect(r.state.values['search_engine']).toBe(null);
+    expect(r.state.touched['search_engine']).toBe(true);
+    expect(r.state.values['diann.calibration_n_files']).toBe(null);
+    expect(r.state.touched['diann.calibration_n_files']).toBe(true);
+    expect(r.state.values['qc_report.report_format']).toBe(null);
+    expect(r.state.touched['qc_report.report_format']).toBe(true);
+  });
+
+  it('still reports null on a boolean as a type mismatch', () => {
+    const r = mapToState([e('use_vendor_raw', null)]);
+    expect(issueKinds(r.report.issues)).toEqual(['type-mismatch']);
+    expect('use_vendor_raw' in r.state.values).toBe(false);
+  });
+
+  it('still loads a value written on the same parameters', () => {
+    const r = mapToState([e('diann.mass_acc', 10.5), e('diann.scan_window', 8)]);
+    expect(r.state.values['diann.mass_acc']).toBe(10.5);
+    expect(r.state.values['diann.scan_window']).toBe(8);
+    expect(r.state.touched['diann.mass_acc']).toBe(true);
   });
 });

@@ -5,6 +5,7 @@ import { act } from 'react';
 import { AppShell } from '../layout/AppShell';
 import { useStore } from '../../state/store';
 import { createDefaultState } from '../../state/formState';
+import { runLoadPipeline } from '../../parse/loadPipeline';
 
 beforeEach(() => {
   localStorage.clear();
@@ -20,6 +21,15 @@ const setValue = (path: string, value: unknown): void => {
 const findDownloadButton = (): HTMLButtonElement => {
   const buttons = screen.getAllByRole('button', { name: /^download$/i });
   return buttons[0]! as HTMLButtonElement;
+};
+
+// What "Load config…" does once the user confirms: text → state → store.
+const loadConfigText = (text: string): void => {
+  const outcome = runLoadPipeline(text);
+  if (outcome.kind !== 'ok') throw new Error(`unexpected load outcome: ${outcome.kind}`);
+  act(() => {
+    useStore.getState().loadFromConfig(outcome.mapped.state);
+  });
 };
 
 describe('happy-path integration', () => {
@@ -67,5 +77,58 @@ describe('happy-path integration', () => {
     setValue('fasta', '/db.fasta');
 
     expect(findDownloadButton()).not.toBeDisabled();
+  });
+});
+
+// The workflow's own nextflow.config writes an unset parameter as `= null`,
+// so a config that does the same must load and be downloadable.
+describe('loading a config that writes unset parameters as null', () => {
+  const VALID_LINES = [
+    "    search_engine = 'diann'",
+    "    fasta = '/db.fasta'",
+    "    quant_spectra_dir = '/data/wide'",
+  ];
+  const config = (...lines: string[]): string =>
+    ['params {', ...VALID_LINES, ...lines, '}', ''].join('\n');
+
+  it('is downloadable, with no validation error', () => {
+    render(<AppShell />);
+    loadConfigText(
+      config(
+        '    diann.mass_acc = null',
+        '    diann.mass_acc_ms1 = null',
+        '    diann.scan_window = null',
+        '    diann.chrom_lib_mass_acc = null',
+        '    diann.chrom_lib_mass_acc_ms1 = null',
+        '    diann.chrom_lib_scan_window = null',
+        '    spectral_library = null',
+        '    replicate_metadata = null',
+        '    files_per_quant_batch = null',
+        '    skyline.skyr_file = null',
+        '    pdc {',
+        '        study_id = null',
+        '        n_raw_files = null',
+        '    }',
+        '    carafe {',
+        '        spectra_file = null',
+        '        spectra_dir = null',
+        '        pdc_files = null',
+        '    }',
+      ),
+    );
+
+    expect(screen.queryByText(/\d+\s+errors?/i)).not.toBeInTheDocument();
+    expect(findDownloadButton()).not.toBeDisabled();
+    expect(useStore.getState().mode).toBe('general');
+  });
+
+  it('still blocks download for null on a field whose default is not null', () => {
+    render(<AppShell />);
+    loadConfigText(config('    diann.calibration_n_files = null'));
+
+    expect(
+      screen.getByText(/DIA-NN calibration files: Must be a number\./),
+    ).toBeInTheDocument();
+    expect(findDownloadButton()).toBeDisabled();
   });
 });

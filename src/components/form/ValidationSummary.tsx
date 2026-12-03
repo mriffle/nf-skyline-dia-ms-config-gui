@@ -1,13 +1,25 @@
 // Banner at the top of the form pane summarising validation issues.
 // Renders nothing when there are no errors and no cross-field issues.
 
-import { useValidation } from '../../hooks/useValidation';
+import { flushSync } from 'react-dom';
+import { useFormState, useValidation } from '../../hooks/useValidation';
 import { paramMetadataByPath } from '../../params/paramMetadata';
+import { useStore } from '../../state/store';
+
+interface ValidationSummaryProps {
+  // Set where the form is on the page (FormPane): clicking an issue that
+  // names an advanced-tier field turns "Show advanced options" on first, so
+  // the field is there to scroll to. The wizard's Review screen has no form
+  // behind it and must not flip the form's toggle, so it leaves this off.
+  readonly revealAdvanced?: boolean;
+}
 
 interface Issue {
   readonly severity: 'error' | 'warning';
   readonly message: string;
   readonly targetPath: string | null;
+  // Every field the issue names; targetPath is the first.
+  readonly fields: readonly string[];
 }
 
 function scrollToField(path: string): void {
@@ -17,12 +29,37 @@ function scrollToField(path: string): void {
   }
 }
 
+// An advanced-tier field that the advanced toggle alone keeps off the page
+// (the other half of Section's isRenderable). A field hidden by visibleWhen
+// stays hidden whatever the toggle says.
+function isAdvancedOnly(path: string, state: ReturnType<typeof useFormState>): boolean {
+  const meta = paramMetadataByPath[path];
+  if (!meta || meta.tier !== 'advanced') return false;
+  return meta.visibleWhen ? meta.visibleWhen(state) : true;
+}
+
 function labelFor(path: string): string {
   return paramMetadataByPath[path]?.label ?? path;
 }
 
-export function ValidationSummary() {
+export function ValidationSummary({ revealAdvanced = false }: ValidationSummaryProps) {
   const report = useValidation();
+  const state = useFormState();
+  const showAdvanced = useStore((s) => s.showAdvanced);
+  const setShowAdvanced = useStore((s) => s.setShowAdvanced);
+
+  const goToIssue = (iss: Issue): void => {
+    if (
+      revealAdvanced &&
+      !showAdvanced &&
+      iss.fields.some((p) => isAdvancedOnly(p, state))
+    ) {
+      // Render the advanced fields now, so the target exists to scroll to.
+      flushSync(() => setShowAdvanced(true));
+    }
+    if (iss.targetPath) scrollToField(iss.targetPath);
+  };
+
   const fieldErrorPaths = Object.keys(report.fieldErrors).filter(
     (p) => report.fieldErrors[p] !== undefined,
   );
@@ -38,6 +75,7 @@ export function ValidationSummary() {
       severity: 'error',
       message: `${labelFor(path)}: ${msg}`,
       targetPath: path,
+      fields: [path],
     });
   }
   for (const cf of report.crossFieldIssues) {
@@ -45,6 +83,7 @@ export function ValidationSummary() {
       severity: cf.severity,
       message: cf.message,
       targetPath: cf.fields[0] ?? null,
+      fields: cf.fields,
     });
   }
   items.sort((a, b) => {
@@ -82,9 +121,7 @@ export function ValidationSummary() {
             <li key={i}>
               <button
                 type="button"
-                onClick={() => {
-                  if (iss.targetPath) scrollToField(iss.targetPath);
-                }}
+                onClick={() => goToIssue(iss)}
                 className={[
                   'w-full rounded px-1.5 py-0.5 text-left text-[13px]',
                   'focus:outline-none focus:ring-2 focus:ring-accent-500',

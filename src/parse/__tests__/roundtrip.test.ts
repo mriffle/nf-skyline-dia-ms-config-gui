@@ -102,3 +102,50 @@ describe('round-trip — byte-stable on goldens with realistic full state', () =
     });
   }
 });
+
+// `x = null` on a parameter whose default is null is how the workflow's own
+// nextflow.config writes "unset". It loads as not set, so the line is not
+// written back: the output is an override file and the line overrode nothing.
+describe('round-trip — "= null" on a parameter whose default is null', () => {
+  const SOURCE = [
+    'params {',
+    "    search_engine = 'diann'",
+    "    fasta = '/db.fasta'",
+    "    quant_spectra_dir = '/data/wide'",
+    '    spectral_library = null',
+    '    email = null',
+    '    diann {',
+    '        mass_acc = null',
+    '        mass_acc_ms1 = 15',
+    '        scan_window = null',
+    '    }',
+    '    msconvert.mz_shift_ppm = null',
+    '}',
+    '',
+  ].join('\n');
+
+  it('drops the null lines and keeps the rest', () => {
+    // Assignment lines only: help-text comments may mention anything.
+    const assignments = loadAndEmit(SOURCE)
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('//'))
+      .join('\n');
+    expect(assignments).not.toMatch(/= null/);
+    expect(assignments).not.toMatch(/\bmass_acc =/);
+    expect(assignments).not.toMatch(/scan_window|spectral_library|email|mz_shift_ppm/);
+    expect(assignments).toContain('mass_acc_ms1 = 15');
+    expect(assignments).toContain("fasta = '/db.fasta'");
+  });
+
+  // SOURCE has no profiles { } block, so the first emit generates one and the
+  // second relabels its banner (see the header note); stable from there on.
+  it('converges like any other config', () => {
+    const secondEmit = loadAndEmit(loadAndEmit(SOURCE));
+    expect(loadAndEmit(secondEmit)).toBe(secondEmit);
+  });
+
+  it('still writes search_engine = null, whose default is not null', () => {
+    const emitted = loadAndEmit(SOURCE.replace("search_engine = 'diann'", 'search_engine = null'));
+    expect(emitted).toContain('search_engine = null');
+  });
+});

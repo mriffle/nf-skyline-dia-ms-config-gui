@@ -15,6 +15,8 @@
 //   - Unknown / hidden / ignored params are dropped with an issue.
 //   - Type / enum / range failures drop the value with an issue. Range
 //     violations are non-fatal — value is kept, validator will warn too.
+//   - `x = null` on a form parameter whose default is null is "not set":
+//     nothing is loaded for it (see nullMeansUnset).
 
 import {
   IGNORED_PARAM_PATHS,
@@ -150,6 +152,23 @@ function classify(path: string): Classification {
   return { kind: 'unknown' };
 }
 
+// `x = null` is how the workflow's nextflow.config writes an unset parameter.
+// Where null is the parameter's own default the line sets nothing, so it is
+// treated like an absent line: no value, not touched, not emitted. Loading
+// it as a touched null would make it read as "set" to everything keyed on
+// values / touched (per-field validation, mode and Carafe inference, the
+// wizard's radio selection). Null stays a real value where the default is
+// something else — `search_engine = null` is no-search mode — and stays a
+// type mismatch for a boolean.
+function nullMeansUnset(path: string, schema: SchemaDerivedEntry): boolean {
+  if (schema.defaultValue !== null) return false;
+  if (schema.shape.kind === 'boolean') return false;
+  // A defaultOverride is the effective default where the schema declares
+  // none (qc_report.report_format is ['html']).
+  const override = paramMetadataByPath[path]?.defaultOverride;
+  return override === undefined || override === null;
+}
+
 // ---------------------------------------------------------------------------
 // Value coercion
 // ---------------------------------------------------------------------------
@@ -194,7 +213,8 @@ function coerce(
         const extras = checkRange(path, rawValue, schema, line);
         return { ok: true, value: rawValue, extraIssues: extras };
       }
-      // Allow null for nullable integer fields (schema default null).
+      // Null is kept as a value here; for a form parameter whose default
+      // is null it never gets this far (nullMeansUnset).
       if (rawValue === null) return { ok: true, value: null };
       return failType(path, shape, rawValue, line);
     }
@@ -536,6 +556,13 @@ export function mapToState(
         continue;
       case 'hidden-preserved':
       case 'ok': {
+        if (
+          cls.kind === 'ok' &&
+          entry.value === null &&
+          nullMeansUnset(entry.path, cls.schema)
+        ) {
+          continue;
+        }
         const meta = cls.kind === 'ok' ? cls.meta : undefined;
         const result = coerce(entry.path, entry.value, cls.schema, meta, entry.line);
         if (!result.ok) {

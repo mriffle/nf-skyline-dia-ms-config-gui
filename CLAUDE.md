@@ -394,6 +394,21 @@ workflow; keep the two in sync.
 gate on `report.isDownloadable` (no error-severity issues anywhere).
 Warnings render in the summary but do not block.
 
+**Reaching the field behind an issue.** Validation looks at `visibleWhen`
+only, never at the tier, so a blocking error can sit on an advanced-tier
+field while "Show advanced options" is off and the field is not rendered
+(typical after an upload: an old `diann.search_params` holding `--mass-acc`).
+`ValidationSummary` takes a `revealAdvanced` prop for this. With it set,
+clicking an issue that names, anywhere in its `fields`, an advanced field
+that only the toggle keeps off the page turns `store.showAdvanced` on
+(inside `flushSync`, so the field is rendered before the lookup) and then
+scrolls to `fields[0]` as before. `FormPane` sets the prop; the wizard's
+Review screen does not, because it has no form behind it and the wizard
+never flips `store.showAdvanced` (§10). A field hidden by `visibleWhen`
+stays hidden, and the toggle is left alone when it would reveal nothing.
+Don't swap this for "render an advanced field while it has an error": the
+field would unmount on the keystroke that clears the error, mid-edit.
+
 ### 6. Groovy emitter
 
 Pure function `emitConfig(state, options?) → string`. Highest-stakes
@@ -749,8 +764,27 @@ change `affects` semantics, update both.
 **Value coercion** is shape-driven against `schemaDerived[path].shape`:
 - `boolean`, `integer`, `number`, `string`, `enum`: strict; mismatches
   drop the value with a `type-mismatch` / `enum-mismatch` issue.
-- `null` is accepted for any nullable shape (the schema default for
-  many fields is null; `search_engine = null` is "no-search mode").
+- `null` on a form parameter **whose default is null** means "not set"
+  (`nullMeansUnset` in `mapToState.ts`): nothing is loaded for it — no
+  value, no `touched`, no issue, not counted in `loadedCount` — exactly as
+  if the line were absent, so it is **not written back** on emit. `= null`
+  is how the workflow's own `nextflow.config` writes an unset parameter
+  (46 form fields, the six DIA-NN tolerance fields among them), and the
+  output is an override file: such a line overrides nothing. It must not
+  load as a touched null, because everything keyed on `values` / `touched`
+  would read it as set: the per-field validators (which reject null), mode
+  inference (`pdc.study_id = null` selected PDC mode), Carafe inference, the
+  wizard's `touched`-based radios. "Default is null" means the schema
+  default is null and the `ParamMeta` has no `defaultOverride`
+  (`qc_report.report_format` is `['html']`, so it does not qualify).
+- Where the default is something else, `null` is a real value: it is kept
+  for the non-boolean shapes (`search_engine = null` is "no-search mode"
+  and is emitted as such) and the per-field validator, for every widget
+  that has one, then rejects it except on `search_engine`, which blocks
+  download. On a boolean,
+  `null` is a `type-mismatch` whatever the default. Hidden-preserved params
+  are not affected by any of this: they load and re-emit verbatim, null
+  included.
 - Range bounds are non-fatal: keep the value, record `range-violation`.
 - `string-or-list` coerces based on the matching widget kind. List-storing
   widgets (`string-list` AND `multi-enum`, e.g. `qc_report.report_format`)
@@ -783,7 +817,8 @@ between explicit `carafe.source` and the inferred value is reported as
 
 **Touched semantics**: every successfully loaded path becomes
 `touched: true`. The user committed to the value by writing it in the
-file. This includes `alwaysEmit`-eligible paths if they appear.
+file. This includes `alwaysEmit`-eligible paths if they appear. A `null`
+that means "not set" (see Value coercion) is not loaded, so not touched.
 
 **`UploadReport` issue kinds**:
 - *Discarded* (red in the dialog): `unknown-param`, `ignored-param`,
@@ -978,7 +1013,8 @@ branch only.
 path="...">` so the dropdowns, glob/regex pair, batch map, etc. behave
 identically to the form. Advanced-tier fields rendered inside
 `<WizardAdvancedSection>` pass `bypassTier` to `Field` so they appear
-without flipping the global `showAdvanced` toggle.
+without flipping the global `showAdvanced` toggle. For the same reason the
+Review screen renders `<ValidationSummary />` without `revealAdvanced` (§5).
 
 **Selection state for derived choices** (library strategy, optional
 empirical library, optional replicate metadata): the wizard reads
@@ -1435,9 +1471,11 @@ When you add an `alwaysEmit` field:
 | Metadata parse/validate/serialize    | YES     | Delimiter sniff, quotes, trim/dedup/Replicate-first, round-trip — §12 |
 | Metadata picker widgets + pane       | YES     | Free-text fallback vs constrained picker; spreadsheet + download/clear |
 | Metadata membership rules            | YES     | One firing + one silent per `metadata-*-valid` rule |
+| Upload of `= null` lines             | YES     | Unset when the default is null (every form field swept), a value or a mismatch otherwise; loads downloadable |
+| Validation banner → field            | YES     | Click reveals advanced fields then scrolls; `visibleWhen` and the wizard Review screen left alone |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **658 tests across 32 files**. Run `npm test` before pushing.
+Current count: **677 tests across 33 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

@@ -15,7 +15,7 @@ export function FormPane() {
         <ModeToggle />
         <AdvancedToggle />
       </div>
-      <ValidationSummary />
+      <ValidationSummary revealAdvanced />
       <PreservedBlocksNotice />
       <div className="space-y-12">
         {sections.map((s) => (
