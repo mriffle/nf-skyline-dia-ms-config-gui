@@ -9,7 +9,8 @@
 // modeled granularly: msconvert only when RAW files are present and the
 // engine doesn't ingest vendor RAW directly; unzip only when `.d.zip`
 // is present; DIA-NN library prediction only when DIA-NN runs without
-// a library and without Carafe; library conversions when applicable;
+// a library and without Carafe; library conversions when applicable
+// (a user's .blib or .dlib, and Carafe's library for EncyclopeDIA);
 // DIA-NN tolerance calibration before each DIA-NN search whose mass
 // accuracies and scan window are not all set.
 
@@ -589,6 +590,33 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     });
     addEdge(g, 'process.carafe', 'output.carafe-library');
     libraryForSearch = 'output.carafe-library';
+
+    // DIA-NN reads Carafe's library as it is. EncyclopeDIA cannot: the library
+    // Carafe writes for it is a table, which the workflow converts to a .dlib
+    // first (ENCYCLOPEDIA_CARAFE_TSV_TO_DLIB), using the FASTA.
+    if (engine === 'encyclopedia') {
+      addNode(g, {
+        id: 'process.carafe-to-dlib',
+        kind: 'process',
+        label: 'Convert library → .dlib',
+        sublabel: 'EncyclopeDIA',
+        status: 'active',
+        stage: 4.3,
+      });
+      addEdge(g, 'output.carafe-library', 'process.carafe-to-dlib');
+      if (fastaRelevant) addEdge(g, 'input.fasta', 'process.carafe-to-dlib');
+
+      addNode(g, {
+        id: 'output.carafe-dlib',
+        kind: 'output-file',
+        label: 'Converted library',
+        sublabel: '.dlib',
+        status: 'active',
+        stage: 4.6,
+      });
+      addEdge(g, 'process.carafe-to-dlib', 'output.carafe-dlib');
+      libraryForSearch = 'output.carafe-dlib';
+    }
   } else if (engine === 'diann' && !librarySlot.filled) {
     // DIA-NN predicts a library from the FASTA when none is supplied.
     addNode(g, {

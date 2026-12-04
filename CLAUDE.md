@@ -126,7 +126,7 @@ npm run update-schema  # fetch latest schema from mriffle/nf-skyline-dia-ms@main
                                         used by both computeWorkflowGraph and the wizard
 ```
 
-`scripts/visual-check.mjs` (Playwright + chromium) seeds `localStorage` for ten
+`scripts/visual-check.mjs` (Playwright + chromium) seeds `localStorage` for eleven
 form-state scenarios and screenshots both tabs. Used for visual smoke-checks
 when touching the workflow graph or layout. Run `npm run dev` first, then
 `node scripts/visual-check.mjs --port 5173`. Output PNGs land in `screenshots/`
@@ -624,6 +624,14 @@ actually fire, not just top-level branches:
   user library and without Carafe.
 - `Convert .blib → .dlib` and `Convert .dlib → TSV` appear when the user's
   library file extension forces them.
+- `Convert library → .dlib` (`process.carafe-to-dlib`, sublabel `EncyclopeDIA`)
+  appears when Carafe makes the library and the engine is EncyclopeDIA: the
+  library Carafe writes for EncyclopeDIA is a table EncyclopeDIA cannot search,
+  so the workflow converts it first (`ENCYCLOPEDIA_CARAFE_TSV_TO_DLIB`, workflow
+  audit item C5, fixed 2026-12-04). Its output (`output.carafe-dlib`) is what
+  the search and the empirical-library build are given. With DIA-NN there is
+  no such step. No `spectral_library` is needed for this combination, which is
+  what the wizard and the `encyclopedia-requires-library` rule already said.
 - Empirical-library build (`Build empirical library`, with sublabel
   `EncyclopeDIA` or `DIA-NN (subset search)`) appears when
   `chromatogram_library_spectra_dir` is set and the engine supports it
@@ -1546,7 +1554,7 @@ When you add an `alwaysEmit` field:
 | Fields under a preserved `profiles`  | YES     | Hidden and not validated (hooks pass `preservedOuterText`) |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **715 tests across 33 files**. Run `npm test` before pushing.
+Current count: **718 tests across 33 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

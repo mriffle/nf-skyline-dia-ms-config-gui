@@ -1,6 +1,6 @@
 // Visual regression / verification script for the new Workflow graph tab.
 //
-// Drives the running dev server (on :5174) through 10 scenarios and saves
+// Drives the running dev server (on :5174) through 11 scenarios and saves
 // full-page screenshots to ../screenshots/. For each scenario we pre-seed
 // localStorage with a Zustand-persist envelope BEFORE navigation, so the
 // app boots into the desired state.
@@ -24,7 +24,7 @@ const PORT = (() => {
 })();
 const URL = `http://localhost:${PORT}/nf-skyline-dia-ms-config-gui/`;
 const STORAGE_KEY = 'nf-skyline-dia-ms.config-builder.v1';
-const STORE_VERSION = 3;
+const STORE_VERSION = 11;
 
 /** Build the persist envelope Zustand expects. */
 function envelope({ mode = 'general', values = {}, touched }) {
@@ -115,6 +115,22 @@ const scenarios = [
       values: {
         use_carafe: true,
         search_engine: 'diann',
+        'carafe.source': 'file',
+        'carafe.spectra_file': '/data/dda.mzML',
+        fasta: '/db/human.fasta',
+        quant_spectra_dir: { kind: 'single', path: '/data/wide.mzML' },
+      },
+    }),
+    tab: 'graph',
+  },
+  {
+    name: '06b-carafe-encyclopedia',
+    desc: 'Carafe enabled with EncyclopeDIA; the Carafe library is converted to a .dlib',
+    seed: envelope({
+      mode: 'general',
+      values: {
+        use_carafe: true,
+        search_engine: 'encyclopedia',
         'carafe.source': 'file',
         'carafe.spectra_file': '/data/dda.mzML',
         fasta: '/db/human.fasta',

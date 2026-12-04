@@ -401,6 +401,64 @@ describe('computeWorkflowGraph — DIA-NN library prediction', () => {
 });
 
 describe('computeWorkflowGraph — library format conversions', () => {
+  it('Carafe + EncyclopeDIA converts the Carafe library to a .dlib before the search', () => {
+    const g = computeWorkflowGraph(
+      makeState({
+        values: {
+          use_carafe: true,
+          'carafe.source': 'file',
+          'carafe.spectra_file': '/dda.mzML',
+          search_engine: 'encyclopedia',
+          fasta: '/db.fasta',
+          quant_spectra_dir: { kind: 'single', path: '/wide.mzML' },
+        },
+      }),
+    );
+    expect(nodeById(g, 'process.carafe-to-dlib')?.status).toBe('active');
+    expect(hasEdge(g, 'output.carafe-library', 'process.carafe-to-dlib')).toBe(true);
+    expect(hasEdge(g, 'input.fasta', 'process.carafe-to-dlib')).toBe(true);
+    expect(hasEdge(g, 'output.carafe-dlib', 'process.encyclopedia')).toBe(true);
+    // The table itself never reaches the search, and no library input is asked for.
+    expect(hasEdge(g, 'output.carafe-library', 'process.encyclopedia')).toBe(false);
+    expect(nodeById(g, 'input.library')).toBeUndefined();
+    expect(nodeById(g, 'process.blib-to-dlib')).toBeUndefined();
+  });
+
+  it('Carafe + EncyclopeDIA with an empirical library feeds the converted .dlib to the build', () => {
+    const g = computeWorkflowGraph(
+      makeState({
+        values: {
+          use_carafe: true,
+          'carafe.source': 'file',
+          'carafe.spectra_file': '/dda.mzML',
+          search_engine: 'encyclopedia',
+          fasta: '/db.fasta',
+          quant_spectra_dir: { kind: 'single', path: '/wide.mzML' },
+          chromatogram_library_spectra_dir: '/narrow.mzML',
+        },
+      }),
+    );
+    expect(hasEdge(g, 'output.carafe-dlib', 'process.narrow-elib')).toBe(true);
+    expect(hasEdge(g, 'output.carafe-library', 'process.narrow-elib')).toBe(false);
+  });
+
+  it('Carafe + DIA-NN has no conversion step', () => {
+    const g = computeWorkflowGraph(
+      makeState({
+        values: {
+          use_carafe: true,
+          'carafe.source': 'file',
+          'carafe.spectra_file': '/dda.mzML',
+          search_engine: 'diann',
+          fasta: '/db.fasta',
+          quant_spectra_dir: { kind: 'single', path: '/wide.mzML' },
+        },
+      }),
+    );
+    expect(nodeById(g, 'process.carafe-to-dlib')).toBeUndefined();
+    expect(nodeById(g, 'output.carafe-dlib')).toBeUndefined();
+  });
+
   it('user .blib + EncyclopeDIA runs blib-to-dlib (no further conversion)', () => {
     const g = computeWorkflowGraph(
       makeState({
