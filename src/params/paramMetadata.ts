@@ -855,7 +855,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'replicate_metadata',
     section: 'metadata',
     label: 'Replicate metadata',
-    help: 'Per-replicate annotations applied to the Skyline document. TSV or CSV; local path, authenticated Panorama, or Panorama Public.',
+    help: 'Per-replicate annotations applied to the Skyline document. TSV or CSV; local path, authenticated Panorama, or Panorama Public. The workflow checks the file at the start of the run: it repairs blank rows and empty unnamed columns, and stops for problems it cannot repair, such as a repeated column name or an MS file with no row.',
     tier: 'common',
     widget: 'file-or-url',
     visibleWhen: inGeneral,

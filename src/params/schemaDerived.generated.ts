@@ -61,6 +61,7 @@ export const schemaDerived: SchemaDerivedMap = {
   "images.diann": { path: "images.diann", shape: { kind: 'string' }, defaultValue: "quay.io/protio/diann:1.8.1", hidden: true } satisfies SchemaDerivedEntry,
   "images.encyclopedia": { path: "images.encyclopedia", shape: { kind: 'string' }, defaultValue: "quay.io/protio/encyclopedia:2.12.30-2", hidden: true } satisfies SchemaDerivedEntry,
   "images.encyclopedia3_mriffle": { path: "images.encyclopedia3_mriffle", shape: { kind: 'string' }, defaultValue: "quay.io/protio/encyclopedia:3.0.0-MRIFFLE", hidden: true } satisfies SchemaDerivedEntry,
+  "images.metadata_validate": { path: "images.metadata_validate", shape: { kind: 'string' }, defaultValue: "quay.io/protio/nf-skyline-dia-ms-metadata-validate:0.1.0", hidden: true } satisfies SchemaDerivedEntry,
   "images.panorama_client": { path: "images.panorama_client", shape: { kind: 'string' }, defaultValue: "quay.io/protio/panorama-client:1.1.0", hidden: true } satisfies SchemaDerivedEntry,
   "images.pdc_client": { path: "images.pdc_client", shape: { kind: 'string' }, defaultValue: "quay.io/mauraisa/pdc_client:2.3.0", hidden: true } satisfies SchemaDerivedEntry,
   "images.proteowizard": { path: "images.proteowizard", shape: { kind: 'string' }, defaultValue: "quay.io/mauraisa/pwiz-skyline-i-agree-to-the-vendor-licenses:skyline_daily_25.0.9.97-ae4c997", hidden: true } satisfies SchemaDerivedEntry,

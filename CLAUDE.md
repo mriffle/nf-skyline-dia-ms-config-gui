@@ -1200,6 +1200,16 @@ re-downloaded after cleaning. Independent of (and coexists with) the
 config-upload feature (§9); loading a config preserves loaded metadata and
 vice versa.
 
+**Not the workflow's own check.** Since 2026-12-04 the workflow validates and repairs
+`replicate_metadata` itself at the start of every run, with `metadata-validate`
+(repository `mriffle/nf-skyline-dia-ms-metadata-validate`, the third project in the
+umbrella directory; its README lists the rules). The cleaner here is independent of it and
+older, and the two do not agree everywhere: this one rejects an empty column name where the
+workflow drops an empty unnamed column, trims every cell where the workflow leaves values
+alone, and moves or re-cases a `Replicate` column where the workflow stops the run. Neither
+is wrong for its job, but a file this GUI rejects may be one the workflow accepts.
+Aligning them is an open decision; do not change either to match without asking.
+
 **Core modules** (`src/metadata/`, app-agnostic except `options.ts`):
 - `parseDelimited.ts` — hand-rolled RFC-4180-ish parser → grid of fields
   (handles quoting, embedded delimiters/newlines, CRLF, BOM). Only lexical
