@@ -196,7 +196,7 @@ the sticky stacking context (must portal to `document.body`).
   `searchEngineIs('encyclopedia','EncyclopeDIA')`),
   `cascadia.use_gpu` / `cascadia.score_threshold` (predicate on
   `searchEngineIs('cascadia','CascaDIA','Cascadia')`),
-  `carafe.cli_options` (predicate on `carafeEnabled`),
+  `carafe.cli_options` / `carafe.use_gpu` (predicate on `carafeEnabled`),
   `skyline.group_proteins` / `skyline.group_by_gene` /
   `skyline.protein_parsimony` (predicate on `skylineNotSkipped`), and
   `qc_report.report_format` (predicate on `qcReportNotSkipped`, paired
@@ -1517,6 +1517,13 @@ When you add an `alwaysEmit` field:
   spectra are chosen there, after the Search engine screen. The help text of
   `diann.search_params` tells users not to put the three flags there; it is
   emitted as a comment, so it is in four goldens.
+- **`carafe.use_gpu`** (workflow, 2026-12-04) is the Carafe counterpart of
+  `cascadia.use_gpu`: advanced tier, `Carafe options` group, `alwaysEmit` on
+  `carafeEnabled`, and in the `use_carafe` toggle's `affects` list, so the
+  Carafe emit gate (§4) covers it. It adds no workflow process: the same
+  `CARAFE` step runs in another image (`images.carafe_gpu`, hidden like the
+  other images), so the workflow graph is unchanged. Its help text is in the
+  `pdc-carafe-sample` golden.
 - **Notification params live in the `panorama` section** under the
   `Notifications` group (`email`, `slack.enabled`), both advanced-tier and
   form-only. Groups form from *adjacent* `ParamMeta` entries, so a new

@@ -555,6 +555,7 @@ describe('emitConfig — Carafe values left behind are not written', () => {
     'carafe.spectra_file': '/train/a.mzML',
     'carafe.carafe_fasta': '/train/carafe.fasta',
     'carafe.cli_options': '-fdr 0.05',
+    'carafe.use_gpu': true,
     'carafe.include_phosphorylation': true,
     'carafe.max_mod_option': '-maxVar 2',
   };
@@ -564,6 +565,7 @@ describe('emitConfig — Carafe values left behind are not written', () => {
     expect(out).toContain("spectra_file = '/train/a.mzML'");
     expect(out).toContain("carafe_fasta = '/train/carafe.fasta'");
     expect(out).toContain("cli_options = '-fdr 0.05'");
+    expect(out).toContain('use_gpu = true');
     expect(out).toContain('include_phosphorylation = true');
     expect(out).toContain("max_mod_option = '-maxVar 2'");
   });
@@ -588,6 +590,7 @@ describe('emitConfig — Carafe values left behind are not written', () => {
       'carafe.carafe_fasta': '/c.fasta',
       'carafe.diann_fasta': '/d.fasta',
       'carafe.cli_options': '-x',
+      'carafe.use_gpu': true,
       'carafe.include_phosphorylation': true,
       'carafe.include_oxidized_methionine': true,
       'carafe.max_mod_option': '-maxVar 2',

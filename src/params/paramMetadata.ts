@@ -594,6 +594,7 @@ export const paramMetadata: readonly ParamMeta[] = [
       'carafe.carafe_fasta',
       'carafe.diann_fasta',
       'carafe.cli_options',
+      'carafe.use_gpu',
       'carafe.include_phosphorylation',
       'carafe.include_oxidized_methionine',
       'carafe.max_mod_option',
@@ -713,6 +714,19 @@ export const paramMetadata: readonly ParamMeta[] = [
       '-fdr 0.01 -ptm_site_prob 0.75 -ptm_site_qvalue 0.01 -itol 20 -itolu ppm -rf -rf_rt_win auto -cor 0.8 -min_mz 200 -n_ion_min 2 -c_ion_min 2 -enzyme 2 -miss_c 1 -fixMod 1 -clip_n_m -minLength 7 -maxLength 35 -min_pep_mz 300 -max_pep_mz 1800 -min_pep_charge 2 -max_pep_charge 4 -lf_frag_mz_min 200 -lf_frag_mz_max 1800 -lf_top_n_frag 20 -lf_min_n_frag 2 -lf_frag_n_min 2 -tf all -nm -nf 4 -min_n 4 -valid -na 0 -ez -fast',
     // Surfaced in every Carafe-enabled config so users see exactly which
     // flags ran (and have a copy of the long default in front of them).
+    alwaysEmit: carafeEnabled,
+    group: 'Carafe options',
+  },
+  {
+    path: 'carafe.use_gpu',
+    section: 'library',
+    label: 'Carafe: use GPU',
+    help: 'Run Carafe on an NVIDIA GPU, which is several times faster. The workflow then uses the Carafe GPU image (a download of about 3.5 GB instead of 0.85 GB) and gives the container access to the GPU. Requires an NVIDIA GPU and driver in the execution environment (and the NVIDIA Container Toolkit under Docker); the RTX 50 series is not supported by Carafe 2.2.0. If Carafe finds no usable GPU it runs on the CPU, and the workflow prints a warning.',
+    tier: 'advanced',
+    widget: 'boolean',
+    visibleWhen: carafeEnabled,
+    // Written into every Carafe-enabled config, as cascadia.use_gpu is for
+    // Cascadia, so that the choice of device is visible in the file.
     alwaysEmit: carafeEnabled,
     group: 'Carafe options',
   },
