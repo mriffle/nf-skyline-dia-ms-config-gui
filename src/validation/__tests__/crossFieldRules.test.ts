@@ -1268,9 +1268,125 @@ describe('rule: diann-chrom-lib-tolerances-unused', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// 19b. pdc-gene-data-requires-group-by-gene
+// ---------------------------------------------------------------------------
+
+describe('rule: pdc-gene-data-requires-group-by-gene', () => {
+  const rule = ruleById('pdc-gene-data-requires-group-by-gene');
+  const GENE_DATA = { 'pdc.gene_level_data': '/data/genes.tsv' };
+  // What a fresh form holds: QC report on, batch report off.
+  const REPORTS_DEFAULT = { 'qc_report.skip': false, 'batch_report.skip': true };
+
+  it('fires when gene-level data is set and "Group by gene" is off', () => {
+    const r = rule.check(
+      makeState({ mode: 'pdc', values: { ...VALID_DIANN_PDC, ...REPORTS_DEFAULT, ...GENE_DATA } }),
+    );
+    expect(r).not.toBeNull();
+    expect(rule.severity).toBe('error');
+    expect(r!.fields).toEqual(['pdc.gene_level_data', 'skyline.group_by_gene']);
+    expect(r!.message).not.toContain('Edit in the config preview');
+  });
+
+  it('fires when "Group by gene" is explicitly false', () => {
+    const r = rule.check(
+      makeState({
+        mode: 'pdc',
+        values: {
+          ...VALID_DIANN_PDC,
+          ...REPORTS_DEFAULT,
+          ...GENE_DATA,
+          'skyline.group_by_gene': false,
+        },
+      }),
+    );
+    expect(r).not.toBeNull();
+  });
+
+  it('fires when only the batch report runs', () => {
+    const r = rule.check(
+      makeState({
+        mode: 'pdc',
+        values: {
+          ...VALID_DIANN_PDC,
+          ...GENE_DATA,
+          'qc_report.skip': true,
+          'batch_report.skip': false,
+        },
+      }),
+    );
+    expect(r).not.toBeNull();
+  });
+
+  it('fires outside PDC mode for a value left in the hidden field, and says how to remove it', () => {
+    const r = rule.check(
+      makeState({ values: { ...VALID_DIANN_GENERAL, ...REPORTS_DEFAULT, ...GENE_DATA } }),
+    );
+    expect(r).not.toBeNull();
+    expect(r!.message).toContain('Edit in the config preview');
+  });
+
+  it('stays silent when "Group by gene" is on', () => {
+    expect(
+      rule.check(
+        makeState({
+          mode: 'pdc',
+          values: {
+            ...VALID_DIANN_PDC,
+            ...REPORTS_DEFAULT,
+            ...GENE_DATA,
+            'skyline.group_by_gene': true,
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('stays silent when no gene-level data is given', () => {
+    expect(
+      rule.check(makeState({ mode: 'pdc', values: { ...VALID_DIANN_PDC, ...REPORTS_DEFAULT } })),
+    ).toBeNull();
+    expect(
+      rule.check(
+        makeState({
+          mode: 'pdc',
+          values: { ...VALID_DIANN_PDC, ...REPORTS_DEFAULT, 'pdc.gene_level_data': '' },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('stays silent when the gene report step will not run', () => {
+    const base = { ...VALID_DIANN_PDC, ...GENE_DATA };
+    // Neither report: QC skipped, batch report skipped or left at the workflow default.
+    expect(
+      rule.check(
+        makeState({
+          mode: 'pdc',
+          values: { ...base, 'qc_report.skip': true, 'batch_report.skip': true },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      rule.check(makeState({ mode: 'pdc', values: { ...base, 'qc_report.skip': true } })),
+    ).toBeNull();
+    // No Skyline document, or msconvert only.
+    expect(
+      rule.check(
+        makeState({ mode: 'pdc', values: { ...base, ...REPORTS_DEFAULT, 'skyline.skip': true } }),
+      ),
+    ).toBeNull();
+    expect(
+      rule.check(
+        makeState({ mode: 'pdc', values: { ...base, ...REPORTS_DEFAULT, msconvert_only: true } }),
+      ),
+    ).toBeNull();
+  });
+});
+
 describe('crossFieldRules list', () => {
-  it('contains exactly 31 rules', () => {
-    expect(crossFieldRules.length).toBe(31);
+  it('contains exactly 32 rules', () => {
+    expect(crossFieldRules.length).toBe(32);
   });
 
   it('has unique rule IDs', () => {

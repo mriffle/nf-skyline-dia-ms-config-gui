@@ -68,7 +68,7 @@ npm run update-schema  # fetch latest schema from mriffle/nf-skyline-dia-ms@main
     │   └── store.ts                    Zustand store + persist middleware
     ├── validation/
     │   ├── fieldSchemas.ts             Zod schemas per widget kind
-    │   ├── crossFieldRules.ts          31 hand-authored cross-field rules
+    │   ├── crossFieldRules.ts          32 hand-authored cross-field rules
     │   ├── runValidation.ts            entry point: state → ValidationReport
     │   └── types.ts
     ├── emit/
@@ -385,7 +385,7 @@ Two layers, both running on every state change:
 
 1. **Per-widget Zod schemas** (`fieldSchemas.ts`) — applied only to *visible*
    and *touched* fields. Type-shape correctness.
-2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 31 rules, each
+2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 32 rules, each
    with `id`, `severity: 'error' | 'warning'`, and a `check(state)` returning
    `null` or `{ message, fields }`. Rule IDs are stable and referenced by
    tests. Rules 20-26 are the metadata-membership rules (`metadata-*-valid`):
@@ -424,6 +424,20 @@ search, not `msconvert_only`, no empirical-library spectra, and at least one
 `diann.chrom_lib_*` value set. Those three fields are hidden in that state,
 so the issue's first field is `chromatogram_library_spectra_dir` and the
 message says how to remove the values (Edit in the config preview).
+
+`pdc-gene-data-requires-group-by-gene` mirrors a startup check in the
+workflow's `main.nf` (audit item R72, 2026-12-07): `pdc.gene_level_data`
+without `skyline.group_by_gene` is an **error**, because the gene report step
+takes only a QC database built per gene. It has the workflow's gate: silent
+under `msconvert_only`, with `skyline.skip`, and when neither report runs.
+"Runs" is read as the generated file will say it: `qc_report.skip` is always
+written, so anything but `true` means the QC report runs, while
+`batch_report.skip` is written only when set and the workflow skips by
+default, so only `false` means the batch report runs. It is not gated on PDC
+mode: the field is hidden outside it, but a value left there is still
+written (§4) and the workflow's check does not ask for a PDC run, so the
+message then says to remove the line with Edit in the config preview. Keep it
+in sync with the workflow.
 
 Rules read `state.values` whatever the visibility of the field. A rule on a
 Carafe parameter must gate on `use_carafe` and on `carafe.source`, as the

@@ -723,6 +723,45 @@ const ruleQcReportFormatRequired: CrossFieldRule = {
   },
 };
 
+// 19b. pdc-gene-data-requires-group-by-gene
+//
+// Mirrors a startup check in the workflow's main.nf (audit item R72). The gene
+// report step reads the QC database and takes only one built per gene, which
+// is what skyline.group_by_gene does; without it the workflow stops at startup.
+// The gate is the workflow's: the step runs when a Skyline document is made
+// and the QC report or the batch report is. qc_report.skip is always written
+// (false unless the user sets it), so anything but true means the QC report
+// runs; batch_report.skip is written only when set and the workflow's default
+// is to skip, so only false means the batch report runs.
+// Not gated on PDC mode: pdc.gene_level_data is hidden outside it, but a value
+// left there is still written, and the workflow's check does not ask whether
+// the run is a PDC run.
+const rulePdcGeneDataRequiresGroupByGene: CrossFieldRule = {
+  id: 'pdc-gene-data-requires-group-by-gene',
+  severity: 'error',
+  check: (s) => {
+    if (!isNonEmptyString(s.values['pdc.gene_level_data'])) return null;
+    if (s.values['skyline.group_by_gene'] === true) return null;
+    if (s.values['msconvert_only'] === true) return null;
+    if (s.values['skyline.skip'] === true) return null;
+    const qcReportRuns = s.values['qc_report.skip'] !== true;
+    const batchReportRuns = s.values['batch_report.skip'] === false;
+    if (!qcReportRuns && !batchReportRuns) return null;
+    return {
+      message:
+        'Gene-level data needs "Group by gene" to be on. The gene reports are made from ' +
+        'a QC database built per gene, and the workflow stops at startup without it. ' +
+        'Turn on "Group by gene" (the Skyline document is then grouped by gene as well), ' +
+        'or clear the gene-level data' +
+        (s.mode === 'pdc'
+          ? '.'
+          : ' (its field is shown only in PDC mode; outside it, delete the line with ' +
+            'Edit in the config preview).'),
+      fields: ['pdc.gene_level_data', 'skyline.group_by_gene'],
+    };
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Metadata membership rules
 // ---------------------------------------------------------------------------
@@ -874,6 +913,7 @@ export const crossFieldRules: readonly CrossFieldRule[] = Object.freeze([
   ruleVendorRawDemultiplex,
   ruleMsconvertOnlyVendorRaw,
   ruleQcReportFormatRequired,
+  rulePdcGeneDataRequiresGroupByGene,
   ruleMetadataColorVars,
   ruleMetadataExcludeReplicates,
   ruleMetadataBatch1,
