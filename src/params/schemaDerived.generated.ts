@@ -68,7 +68,7 @@ export const schemaDerived: SchemaDerivedMap = {
   "images.pdc_client": { path: "images.pdc_client", shape: { kind: 'string' }, defaultValue: "quay.io/mauraisa/pdc_client:2.3.3", hidden: true } satisfies SchemaDerivedEntry,
   "images.proteowizard": { path: "images.proteowizard", shape: { kind: 'string' }, defaultValue: "quay.io/protio/pwiz-skyline-i-agree-to-the-vendor-licenses:3.0.26120-bb3c999-fixed", hidden: true } satisfies SchemaDerivedEntry,
   "images.qc_pipeline": { path: "images.qc_pipeline", shape: { kind: 'string' }, defaultValue: "quay.io/mauraisa/dia_qc_report:2.7.0", hidden: true } satisfies SchemaDerivedEntry,
-  "images.quant_tables": { path: "images.quant_tables", shape: { kind: 'string' }, defaultValue: "quay.io/protio/nf-skyline-dia-ms-quant-tables:0.1.0", hidden: true } satisfies SchemaDerivedEntry,
+  "images.quant_tables": { path: "images.quant_tables", shape: { kind: 'string' }, defaultValue: "quay.io/protio/nf-skyline-dia-ms-quant-tables:0.1.1", hidden: true } satisfies SchemaDerivedEntry,
   "images.ubuntu": { path: "images.ubuntu", shape: { kind: 'string' }, defaultValue: "ubuntu:22.04", hidden: true } satisfies SchemaDerivedEntry,
   "max_cpus": { path: "max_cpus", shape: { kind: 'integer' }, defaultValue: 8, hidden: false } satisfies SchemaDerivedEntry,
   "max_memory": { path: "max_memory", shape: { kind: 'string' }, defaultValue: "12.GB", hidden: false } satisfies SchemaDerivedEntry,
