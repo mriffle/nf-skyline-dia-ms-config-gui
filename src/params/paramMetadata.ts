@@ -1010,7 +1010,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'qc_report.export_tables',
     section: 'qc-reporting',
     label: 'Export QC tables',
-    help: 'Export normalized precursor and protein quantity matrices alongside the rendered QC report.',
+    help: 'Export normalized precursor and protein quantity matrices alongside the rendered QC report. The unnormalized quantities do not need this option or the QC report: every run that makes a Skyline document writes them to the quant_tables folder of the results.',
     tier: 'advanced',
     widget: 'boolean',
     visibleWhen: (s) => s.values['qc_report.skip'] !== true,

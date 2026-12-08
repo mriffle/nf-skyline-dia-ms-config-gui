@@ -836,7 +836,48 @@ describe('computeWorkflowGraph — skyline.skip', () => {
     expect(nodeById(g, 'process.skyline-minimize')).toBeUndefined();
     expect(nodeById(g, 'process.qc-report')).toBeUndefined();
     expect(nodeById(g, 'process.batch-report')).toBeUndefined();
+    expect(nodeById(g, 'process.quant-tables')).toBeUndefined();
+    expect(nodeById(g, 'output.quant-tables')).toBeUndefined();
     expect(nodeById(g, 'input.skyline-template')).toBeUndefined();
+  });
+});
+
+describe('computeWorkflowGraph — quantity tables', () => {
+  it('are written from the final document whenever there is one, with both reports off', () => {
+    const g = computeWorkflowGraph(
+      makeState({ values: { 'qc_report.skip': true, 'batch_report.skip': true } }),
+    );
+    expect(nodeById(g, 'process.qc-report')).toBeUndefined();
+    expect(nodeById(g, 'process.batch-report')).toBeUndefined();
+    expect(nodeById(g, 'process.quant-tables')?.status).toBe('active');
+    expect(nodeById(g, 'output.quant-tables')?.status).toBe('active');
+    expect(hasEdge(g, 'output.skyline-doc', 'process.quant-tables')).toBe(true);
+    expect(hasEdge(g, 'process.quant-tables', 'output.quant-tables')).toBe(true);
+  });
+
+  it('read the minimized document when there is one', () => {
+    const g = computeWorkflowGraph(makeState({ values: { 'skyline.minimize': true } }));
+    expect(hasEdge(g, 'output.skyline-minimized', 'process.quant-tables')).toBe(true);
+    expect(hasEdge(g, 'output.skyline-doc', 'process.quant-tables')).toBe(false);
+  });
+
+  it('are uploaded to Panorama', () => {
+    const g = computeWorkflowGraph(makeState({ values: { 'panorama.upload': true } }));
+    expect(hasEdge(g, 'output.quant-tables', 'process.panorama-upload')).toBe(true);
+  });
+
+  it('are not made by an msconvert-only run', () => {
+    const g = computeWorkflowGraph(
+      makeState({
+        values: {
+          msconvert_only: true,
+          'panorama.upload': true,
+          quant_spectra_dir: { kind: 'single', path: '/data/wide.raw' },
+        },
+      }),
+    );
+    expect(nodeById(g, 'process.quant-tables')).toBeUndefined();
+    expect(hasEdge(g, 'output.quant-tables', 'process.panorama-upload')).toBe(false);
   });
 });
 

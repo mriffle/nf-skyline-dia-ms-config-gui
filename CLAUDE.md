@@ -667,6 +667,15 @@ actually fire, not just top-level branches:
   renumbering. Carafe's own DIA-NN search is never calibrated and has no node.
 - `Annotate doc` appears when replicate metadata is set or in PDC mode.
 - `Minimize doc` appears only when `skyline.minimize == true`.
+- `Quantity tables` (`process.quant-tables`, output `output.quant-tables`)
+  appears whenever a Skyline document is made, whatever `qc_report.skip` and
+  `batch_report.skip` say: since 2026-12 the workflow always writes the
+  unnormalized precursor and protein tables (`SKYLINE_EXPORT_QUANT_REPORT`
+  and `WRITE_QUANT_TABLES`, one node here; there is no parameter for it). It
+  reads the final document (the minimized or annotated one when there is
+  one) and its output has an edge to the Panorama upload, because the tables
+  are uploaded. The QC and batch reports are not uploaded and have no such
+  edge.
 
 File types are inferred from spectra paths' extensions (`.raw`, `.mzML`,
 `.d.zip`); when types can't be determined (directory without glob) the
@@ -1585,7 +1594,7 @@ When you add an `alwaysEmit` field:
 | Fields under a preserved `profiles`  | YES     | Hidden and not validated (hooks pass `preservedOuterText`) |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **718 tests across 33 files**. Run `npm test` before pushing.
+Current count: **729 tests across 33 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

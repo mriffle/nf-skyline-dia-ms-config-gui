@@ -972,6 +972,27 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     // Stage 15 — Reporting (parallel siblings)
     // -----------------------------------------------------------------
 
+    // The quantity tables: written whenever a document is made, whatever the QC
+    // and batch report settings (workflow processes SKYLINE_EXPORT_QUANT_REPORT
+    // and WRITE_QUANT_TABLES, one node here).
+    addNode(g, {
+      id: 'process.quant-tables',
+      kind: 'process',
+      label: 'Quantity tables',
+      status: 'active',
+      stage: 15,
+    });
+    addEdge(g, skylineDoc, 'process.quant-tables');
+    addNode(g, {
+      id: 'output.quant-tables',
+      kind: 'output-file',
+      label: 'Quantities',
+      sublabel: 'TSV',
+      status: 'active',
+      stage: 16,
+    });
+    addEdge(g, 'process.quant-tables', 'output.quant-tables');
+
     if (skyrFilled) {
       addNode(g, {
         id: 'process.skyline-reports',
@@ -1055,6 +1076,9 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     }
     if (carafe) addEdge(g, 'output.carafe-library', 'process.panorama-upload');
     if (!skylineSkip) addEdge(g, 'output.skyline-doc', 'process.panorama-upload');
+    // The quantity tables are uploaded with the document. The QC and batch
+    // reports are not, so they have no edge here.
+    if (!skylineSkip) addEdge(g, 'output.quant-tables', 'process.panorama-upload');
   }
 
   return { nodes: g.nodes, edges: filterDanglingEdges(g.nodes, g.edges) };
