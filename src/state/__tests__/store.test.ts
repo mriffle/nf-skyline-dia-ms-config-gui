@@ -4,6 +4,7 @@ import { previewClearTargetsForModeChange, useStore } from '../store';
 import { createDefaultState } from '../formState';
 import { emitConfig } from '../../emit/emitConfig';
 import { runValidation } from '../../validation/runValidation';
+import { computeWorkflowGraph } from '../../workflow/computeWorkflowGraph';
 
 beforeEach(() => {
   localStorage.clear();
@@ -70,6 +71,37 @@ describe('store basics', () => {
     expect(s.touched).toEqual({});
     expect(s.showAdvanced).toBe(false);
     expect(s.mode).toBe('general');
+  });
+});
+
+describe("the wizard's spectra format (quant_input_format)", () => {
+  // The wizard stores its answer with setValue, so the key is touched. It is
+  // the wizard's own note, not a parameter of the workflow.
+  it('is not written to the config, and stays in the state for the wizard and the workflow graph', () => {
+    const before = emitConfig(useStore.getState(), { timestamp: new Date(0) });
+    useStore.getState().setValue('quant_input_format', 'raw');
+    const s = useStore.getState();
+    expect(s.values['quant_input_format']).toBe('raw');
+    expect(s.touched['quant_input_format']).toBe(true);
+    const out = emitConfig(s, { timestamp: new Date(0) });
+    expect(out).not.toContain('quant_input_format');
+    expect(out).not.toContain('Preserved from uploaded config');
+    expect(out).toBe(before);
+  });
+
+  it('is still what the workflow graph of a PDC study goes by', () => {
+    const { setMode, setValue } = useStore.getState();
+    setMode('pdc');
+    setValue('pdc.study_id', 'PDC000504');
+    const has = (id: string): boolean =>
+      computeWorkflowGraph(useStore.getState()).nodes.some((n) => n.id === id);
+    setValue('quant_input_format', 'mzml');
+    expect(has('process.msconvert')).toBe(false);
+    setValue('quant_input_format', 'raw');
+    expect(has('process.msconvert')).toBe(true);
+    const out = emitConfig(useStore.getState());
+    expect(out).toContain("pdc.study_id = 'PDC000504'");
+    expect(out).not.toContain('quant_input_format');
   });
 });
 

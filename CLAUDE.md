@@ -429,6 +429,15 @@ render as one `images { … }` block). They share `state.values` /
 `state.touched` with regular paths; only the routing in `groupBySection`
 distinguishes them.
 
+**Such a path is written only if the schema has it** (`isNotAParameter` in
+`emitConfig.ts`, asked in `collectEntries`). `values` also holds keys that
+are no parameters: the wizard's `quant_input_format` (§10), which is
+touched, and `FIXED_QUESTION_KEY` (§13), which is not. Until 2026-12-26 a
+touched one went into the "Preserved" sub-block (a wizard-made config of
+v0.1.11 has `quant_input_format = '…'` there), and the workflow warns about
+a parameter it does not know. A new key of the form's own needs no gate; a
+key that must reach the file needs a `ParamMeta` or a schema entry.
+
 **Always-emitted `standard` execution profile** (a second exception to
 "emit only modelled params"). After `params { }`, the emitter appends a
 `profiles { standard { … } }` block (see `renderProfilesBlock` in
@@ -592,7 +601,9 @@ correctness boundary in the app. Order of operations:
    parent). Anything that lands in neither bucket goes into a synthetic
    "preserved" group emitted at the end of `params { }` under a
    `// === Preserved from uploaded config ===` banner — typically
-   uploaded hidden / infra params with no UI control (see §9).
+   uploaded hidden / infra params with no UI control (see §9). Only
+   schema paths get this far: a touched key in neither bucket that the
+   schema lacks was left out in step 1 (§4).
 5. Within each section, build a namespace tree and emit:
    - **block form** (`pdc { ... }`) when a namespace has ≥2 emitted
      children at the same level, otherwise dotted form (`pdc.study_id = 'X'`).
@@ -1158,8 +1169,9 @@ the form — there is no parallel "wizard state" to keep in sync.
 
 - The Input format screen asks `Thermo .raw` / `Bruker .d.zip` / `mzML`
   and stores the choice in `state.values['quant_input_format']` (a
-  wizard-only key; the emitter's `groupBySection` silently drops it
-  because there's no `paramMetadata` entry). The Vendor RAW screen is
+  wizard-only key, touched like anything `setValue` stores; the emitter
+  leaves it out because it has no `ParamMeta` and the schema has no such
+  parameter, §4). The Vendor RAW screen is
   shown only when format=raw — `.d.zip` and `mzML` skip it entirely.
 - On General-mode entry, the Input format screen runs a one-shot
   detection from file extensions via `dominantFormat(facts)` (from
@@ -1871,6 +1883,7 @@ When you add an `alwaysEmit` field:
 | Validation banner → field            | YES     | Click reveals advanced fields then scrolls to the first named field on the page; `visibleWhen` and the wizard Review screen left alone |
 | Graph node → field                   | YES     | Same path as the banner; advanced targets are revealed |
 | Carafe emit gate                     | YES     | Every path behind the toggle, each source, restore on re-enable; other hidden fields still written |
+| Keys that are no parameters          | YES     | The wizard's `quant_input_format` (also through the store), a made-up key: not written; an uploaded hidden parameter still is |
 | Store migration v10 → v11            | YES     | Draft kept, stale nulls removed; older versions reset |
 | Fields under a preserved `profiles`  | YES     | Hidden and not validated (hooks pass `preservedOuterText`) |
 | Modification table, parser, run facts | YES    | Rows per program, every refused way to write an entry, library source per engine |
@@ -1883,7 +1896,7 @@ When you add an `alwaysEmit` field:
 | Form against workflow, random cases  | MANUAL  | `scripts/modifications-differential.mjs`, seeded, stub runs |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **857 tests across 37 files**. Run `npm test` before pushing.
+Current count: **864 tests across 37 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

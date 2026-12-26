@@ -15,7 +15,8 @@
 //   D  saved drafts of versions 9, 10 and 11, and corrupt localStorage
 //   T  state handling: reload, Reset, mode and engine switches, rapid ticking,
 //      Copy, other spellings in a file
-//   W  the wizard's Cascadia, PDC and conversion-only branches, Back and Next
+//   W  the wizard's Cascadia, PDC and conversion-only branches, Back and Next,
+//      and its own note of the spectra format, which is not a parameter
 //   K  keyboard and accessible names of the new parts
 //   L  layout at 768, 1024 and 1280 px
 //   G  the workflow graph, and the form and its file compared with v0.1.11
@@ -2547,6 +2548,66 @@ async function groupW() {
     await expect(note(page)).toContainText('made by Carafe.');
     seen.push('Carafe: Carafe');
     return seen.join('; ');
+  });
+  await closePage(page);
+
+  // The wizard keeps the answer of its "Spectra file format" screen in the
+  // form's state under `quant_input_format`. The workflow has no such
+  // parameter and warns about one it does not know.
+  page = await open();
+  await check('W8g', 'the wizard, General mode with DIA-NN and Thermo .raw, to Review and Finish: the config has no quant_input_format line and no "Preserved from uploaded config" banner, on Review, in the form and in the downloaded file; Back on the "Spectra file format" screen the format is still selected; the "Workflow graph" tab draws', async () => {
+    const NOTE = /quant_input_format/;
+    const BANNER = /Preserved from uploaded config/;
+    const lookAt = (text, where) => {
+      must(!NOTE.test(text), `${where}: ${(text.split('\n').find((l) => NOTE.test(l)) ?? '').trim()}`);
+      must(!BANNER.test(text), `${where}: the banner "Preserved from uploaded config" although nothing was uploaded`);
+    };
+    await page.getByRole('button', { name: 'Start wizard…' }).click();
+    const titles = await walkWizard(page, 'Review your config', {
+      onScreen: {
+        'Input data': async () => page.locator('main input[type="text"]').first().fill('/data/wide'),
+        'Spectra file format': async () => page.getByRole('radio', { name: /^Thermo \.raw/ }).click(),
+        'Search engine': async () => page.getByRole('radio', { name: /^DIA-NN/ }).click(),
+        'Spectral library': async () => page.getByRole('radio', { name: /^Predict from FASTA/ }).click(),
+      },
+    });
+    // The wizard goes by the format: this screen is shown for Thermo .raw only.
+    must(titles.includes('Vendor RAW handling'), `no "Vendor RAW handling" screen after Thermo .raw: ${titles.join(' > ')}`);
+    await expectSettings(page, /search_engine = 'diann'/, 'diann on the Review screen');
+    await expectSettings(page, /quant_spectra_dir = '\/data\/wide'/, 'the spectra directory on the Review screen');
+    lookAt(await previewText(page), 'on the Review screen');
+    await shot(page, 'w8g-wizard-review', { fullPage: true });
+
+    const back = page.getByRole('button', { name: 'Back', exact: true });
+    for (let i = 0; i < 20 && (await wizardTitle(page)) !== 'Spectra file format'; i++) {
+      const from = await wizardTitle(page);
+      await back.click();
+      await expect.poll(() => wizardTitle(page), { message: `Back from "${from}"` }).not.toBe(from);
+    }
+    must((await wizardTitle(page)) === 'Spectra file format', `Back did not reach "Spectra file format" but "${await wizardTitle(page)}"`);
+    await expect(page.getByRole('radio', { name: /^Thermo \.raw/ }), 'Thermo .raw after Back').toBeChecked();
+    await expect(page.getByRole('radio', { name: /^Bruker/ })).not.toBeChecked();
+    await expect(page.getByRole('radio', { name: /^mzML/ })).not.toBeChecked();
+    const again = await walkWizard(page, 'Review your config');
+    must(again[1] === 'Vendor RAW handling', `after Back and Next the screen after the format was "${again[1]}"`);
+
+    await page.getByRole('button', { name: /^Finish/ }).click();
+    await expect(section(page)).toBeVisible();
+    await expectSettings(page, /search_engine = 'diann'/, 'diann in the preview of the form');
+    lookAt(await previewText(page), 'in the preview of the form');
+    const file = await download(page);
+    lookAt(file, 'in the downloaded file');
+    must(/search_engine = 'diann'/.test(settingsOf(file)), 'the downloaded file has no search_engine line');
+    const draft = (await storedDraft(page))?.state ?? {};
+    must(draft.values?.quant_input_format === 'raw', `the form's state holds quant_input_format = ${JSON.stringify(draft.values?.quant_input_format)}`);
+
+    await page.getByRole('tab', { name: 'Workflow graph' }).click();
+    const graph = await graphSignature(page);
+    must(graph.labels.length > 40 && graph.edges > 5, `the graph has ${graph.count}`);
+    await shot(page, 'w8g-form-graph');
+    await page.getByRole('tab', { name: 'Config preview' }).click();
+    await expect(preview(page)).toBeVisible();
+    return `screens: ${titles.join(' > ')}\n        the state keeps quant_input_format = 'raw' (touched: ${draft.touched?.quant_input_format === true}); the file has ${settingsOf(file).split('\n').filter((l) => / = /.test(l)).length} setting lines, none of them it; graph: ${graph.count}`;
   });
   await closePage(page);
 }

@@ -24,6 +24,7 @@ import {
   isAlwaysEmit,
   hasPreservedProfilesBlock,
 } from '../params/paramMetadata';
+import { schemaDerived } from '../params/schemaDerived.generated';
 import { sections, type Section } from '../params/sections';
 import { normalizeModificationList } from '../params/modifications';
 import { fixedQuestionOpen } from '../params/legacyModifications';
@@ -144,6 +145,16 @@ function isLeftoverCarafeValue(path: string, state: FormState): boolean {
   const field = CARAFE_FIELD_BY_PATH.get(path);
   if (!field) return false;
   return field.visibleWhen ? !field.visibleWhen(state) : false;
+}
+
+// A key with no form field (no ParamMeta, no virtual parent) is written only
+// when the workflow's schema has it: a hidden parameter loaded from an upload.
+// Anything else in `values` is a note of the form's own (the wizard's
+// `quant_input_format`), and the workflow warns about a parameter it does
+// not know.
+function isNotAParameter(path: string): boolean {
+  if (paramMetadataByPath[path] || VIRTUAL_PARENT_BY_AFFECTED_PATH.has(path)) return false;
+  return schemaDerived[path] === undefined;
 }
 
 function infoForPath(path: string): PathInfo {
@@ -275,6 +286,7 @@ function collectEntries(state: FormState): OrderedEntry[] {
   for (const [path, isTouched] of Object.entries(state.touched)) {
     if (isTouched !== true) continue;
     if (!(path in state.values)) continue;
+    if (isNotAParameter(path)) continue;
     if (isLeftoverCarafeValue(path, state)) continue;
     consider(path, state.values[path], true);
   }

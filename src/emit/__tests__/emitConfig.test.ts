@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { FormState, Mode } from '../../params/paramMetadata';
+import { FIXED_QUESTION_KEY } from '../../params/legacyModifications';
+import { runLoadPipeline } from '../../parse/loadPipeline';
 import { emitConfig } from '../emitConfig';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -731,5 +733,79 @@ describe('emitConfig — hidden / unmodeled preserved params', () => {
     expect(out.indexOf("fasta = '/db.fasta'")).toBeLessThan(
       out.indexOf('Preserved from uploaded config'),
     );
+  });
+});
+
+describe('emitConfig — keys that are not parameters are not written', () => {
+  // A touched key with no form field is written only if the workflow's
+  // schema has it. The wizard keeps its "Spectra file format" answer in
+  // `values` under `quant_input_format`, touched, and that is no parameter:
+  // the workflow warns about one it does not know.
+  const BASE = { fasta: '/db.fasta', quant_spectra_dir: { kind: 'single', path: '/data/wide' } };
+
+  it("leaves out the wizard's quant_input_format, whatever its value, and writes no preserved banner for it", () => {
+    const without = emit(makeState({ values: BASE }));
+    for (const value of ['raw', 'dzip', 'mzml', 'something else', '', null, true, 3, ['raw'], { kind: 'raw' }]) {
+      const out = emit(makeState({ values: { ...BASE, quant_input_format: value } }));
+      expect(out).not.toContain('quant_input_format');
+      expect(out).not.toContain('Preserved from uploaded config');
+      expect(out).toBe(without);
+    }
+  });
+
+  it("gives the file of an empty state when the wizard's key is all that was touched", () => {
+    const state: FormState = {
+      mode: 'general',
+      values: { quant_input_format: 'raw' },
+      touched: { quant_input_format: true },
+    };
+    expect(emit(state)).toBe(emit(makeState()));
+  });
+
+  it("still writes a schema-hidden parameter loaded from an upload in the preserved block, beside the wizard's key", () => {
+    const loaded = runLoadPipeline(
+      "params {\n    fasta = '/db.fasta'\n    images.proteowizard = 'quay.io/user/pwiz:custom'\n}\n",
+    );
+    if (loaded.kind !== 'ok') throw new Error(`the file did not load: ${loaded.kind}`);
+    const { state } = loaded.mapped;
+    expect(state.touched['images.proteowizard']).toBe(true);
+    const out = emit({
+      ...state,
+      values: { ...state.values, quant_input_format: 'raw' },
+      touched: { ...state.touched, quant_input_format: true },
+    });
+    expect(out).toContain("images.proteowizard = 'quay.io/user/pwiz:custom'");
+    expect(out.match(/Preserved from uploaded config/g)?.length).toBe(1);
+    expect(out.indexOf('Preserved from uploaded config')).toBeLessThan(
+      out.indexOf("images.proteowizard = 'quay.io/user/pwiz:custom'"),
+    );
+    expect(out.indexOf("images.proteowizard = 'quay.io/user/pwiz:custom'")).toBeLessThan(
+      out.indexOf('// Execution profile'),
+    );
+    expect(out).not.toContain('quant_input_format');
+  });
+
+  it('leaves out a made-up key that is in no schema, alone or in a namespace the schema has', () => {
+    const without = emit(makeState({ values: BASE }));
+    const out = emit(
+      makeState({
+        values: {
+          ...BASE,
+          not_a_parameter: 'x',
+          'made_up.key': 1,
+          'images.no_such_image': 'quay.io/user/x:1',
+          'diann.no_such_option': true,
+        },
+      }),
+    );
+    expect(out).not.toMatch(/not_a_parameter|made_up|no_such_image|no_such_option/);
+    expect(out).not.toContain('Preserved from uploaded config');
+    expect(out).toBe(without);
+  });
+
+  it('never writes the key of the fixed-modification question, not even touched (it never is)', () => {
+    const out = emit(makeState({ values: { ...BASE, [FIXED_QUESTION_KEY]: 'a reason' } }));
+    expect(out).not.toContain('fixed_question');
+    expect(out).not.toContain('Preserved from uploaded config');
   });
 });
