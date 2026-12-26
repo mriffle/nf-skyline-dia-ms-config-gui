@@ -12,7 +12,11 @@
 
 import { z, type ZodTypeAny } from 'zod';
 import type { ParamMeta, Widget } from '../params/paramMetadata';
-import { NULL_VALUED_PARAM_PATHS, getSchemaEntry } from '../params/paramMetadata';
+import {
+  NULL_VALUED_PARAM_PATHS,
+  getSchemaEntry,
+  isHiddenEnumValue,
+} from '../params/paramMetadata';
 
 // ---------------------------------------------------------------------------
 // Widget -> schema builders
@@ -56,7 +60,7 @@ function booleanSchema(): ZodTypeAny {
 function enumSchema(meta: ParamMeta): ZodTypeAny {
   const entry = getSchemaEntry(meta.path);
   if (entry?.shape.kind === 'enum') {
-    const values = entry.shape.values as readonly [string, ...string[]];
+    const values = entry.shape.values.filter((v) => !isHiddenEnumValue(meta.path, v));
     const base = z.enum(values as unknown as [string, ...string[]], {
       errorMap: () => ({ message: 'Pick one of the allowed values.' }),
     });
@@ -150,6 +154,10 @@ function schemaForWidget(meta: ParamMeta): ZodTypeAny | null {
       return nonEmptyString();
     case 'metadata-multi':
       // Stores string[] (same shape as 'string-list').
+      return stringListSchema();
+    case 'modification-list':
+      // Stores string[]. Whether each entry is in the workflow's table, and
+      // allowed in this run, is the cross-field rules' business.
       return stringListSchema();
     case 'glob-regex-pair':
       // Field-level no-op. Cross-field rule (glob-xor-regex-*) covers

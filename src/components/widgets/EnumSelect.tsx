@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { getSchemaEntry } from '../../params/paramMetadata';
+import { getSchemaEntry, isHiddenEnumValue } from '../../params/paramMetadata';
 import { useStore } from '../../state/store';
 import { inputClassFor, type WidgetProps } from './types';
 
@@ -31,6 +31,7 @@ function optionsFor(path: string): readonly Option[] {
     const seen = new Set<string>();
     const out: Option[] = [];
     for (const v of entry.shape.values) {
+      if (isHiddenEnumValue(path, v)) continue;
       const key = v.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);

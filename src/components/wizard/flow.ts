@@ -29,6 +29,7 @@ import {
   carafeInputCanAdvance,
 } from './screens/CarafeInputScreen';
 import { EmpiricalLibraryScreen } from './screens/EmpiricalLibraryScreen';
+import { ModificationsScreen } from './screens/ModificationsScreen';
 import { SkylineScreen } from './screens/SkylineScreen';
 import { ReplicateMetadataScreen } from './screens/ReplicateMetadataScreen';
 import { ReportsScreen } from './screens/ReportsScreen';
@@ -47,6 +48,7 @@ export type WizardScreenId =
   | 'library-strategy'
   | 'carafe-input'
   | 'empirical-library'
+  | 'modifications'
   | 'skyline'
   | 'replicate-metadata'
   | 'reports'
@@ -171,6 +173,15 @@ export const wizardScreens: readonly WizardScreen[] = [
     shouldShow: (s) =>
       !isMsconvertOnly(s) && !isCascadia(s) && isGeneral(s),
     Component: EmpiricalLibraryScreen,
+  },
+  {
+    id: 'modifications',
+    title: 'Modifications',
+    shortLabel: 'Modifications',
+    // After the library screens: what makes the library decides which
+    // modifications can be chosen.
+    shouldShow: (s) => !isMsconvertOnly(s),
+    Component: ModificationsScreen,
   },
   {
     id: 'skyline',

@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Mode, SectionId } from '../params/paramMetadata';
 import { paramMetadata, type FormState } from '../params/paramMetadata';
 import { dropStaleNulls } from '../params/nullPolicy';
+import { migrateLegacyModifications } from '../params/legacyModifications';
 import type { MetadataTable } from '../metadata/types';
 import {
   CURRENT_STORE_VERSION,
@@ -29,6 +30,7 @@ export interface StoreActions {
   // config — does not touch values/touched/mode.
   loadMetadata: (table: MetadataTable) => void;
   clearMetadata: () => void;
+  dismissMigrationNotes: () => void;
 }
 
 export type Store = StoreState & StoreActions;
@@ -116,6 +118,7 @@ export const useStore = create<Store>()(
           ...createDefaultState(),
           preservedOuterText: undefined,
           metadata: undefined,
+          migrationNotes: undefined,
         }),
 
       loadFromConfig: (loaded) => {
@@ -131,11 +134,14 @@ export const useStore = create<Store>()(
           // set here: it's orthogonal to the config and survives a config
           // load (Zustand merges, preserving the existing field).
           activeSection: null,
+          // The notes are about the draft that this load replaces.
+          migrationNotes: undefined,
         });
       },
 
       loadMetadata: (table) => set({ metadata: table }),
       clearMetadata: () => set({ metadata: undefined }),
+      dismissMigrationNotes: () => set({ migrationNotes: undefined }),
     }),
     {
       name: STORAGE_KEY,
@@ -150,16 +156,39 @@ export const useStore = create<Store>()(
         showAdvanced: s.showAdvanced,
         activeSection: s.activeSection,
         storeVersion: s.storeVersion,
+        migrationNotes: s.migrationNotes,
       }),
+      // What is in the browser's storage may be damaged. A draft without its
+      // two maps (values: null blanked the page) is dropped for the defaults.
+      merge: (persisted, current) => {
+        const draft = persisted as Partial<StoreState> | null | undefined;
+        const isMap = (v: unknown): boolean => v !== null && typeof v === 'object' && !Array.isArray(v);
+        if (!draft || !isMap(draft) || !isMap(draft.values) || !isMap(draft.touched)) return current;
+        return { ...current, ...draft };
+      },
       migrate: (persisted, version) => {
         if (version === CURRENT_STORE_VERSION) return persisted as StoreState;
-        // v10 -> v11 keeps the draft. Before v11 an uploaded `x = null` was
-        // stored as a touched null, which the field validators reject.
+        // v10 and v11 drafts are kept. Before v11 an uploaded `x = null` was
+        // stored as a touched null, which the field validators reject. Before
+        // v12 a draft could hold what the workflow stops on since its
+        // modification parameters (params/legacyModifications.ts).
         const draft = persisted as Partial<StoreState> | null;
-        if (version === 10 && draft && draft.values && draft.touched) {
+        if ((version === 10 || version === 11) && draft && draft.values && draft.touched) {
+          const cleaned =
+            version === 10
+              ? dropStaleNulls(draft.values, draft.touched)
+              : { values: draft.values, touched: draft.touched };
+          const migrated = migrateLegacyModifications(
+            draft.mode === 'pdc' ? 'pdc' : 'general',
+            cleaned.values,
+            cleaned.touched,
+          );
           return {
             ...(draft as StoreState),
-            ...dropStaleNulls(draft.values, draft.touched),
+            // A kept draft has no value for the seed that v12 added.
+            values: { 'diann.site_scoring': true, ...migrated.values },
+            touched: migrated.touched,
+            ...(migrated.notes.length > 0 ? { migrationNotes: migrated.notes } : {}),
             storeVersion: CURRENT_STORE_VERSION,
           };
         }

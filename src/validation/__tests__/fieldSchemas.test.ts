@@ -129,6 +129,26 @@ describe('validateField — enum', () => {
   });
 });
 
+describe('validateField — values the form does not offer', () => {
+  it("rejects search_engine = 'osprey': in the schema, not in this version of the builder", () => {
+    const meta = paramMetadataByPath['search_engine']!;
+    expect(validateField(meta, 'osprey')).toBeDefined();
+    expect(validateField(meta, 'Osprey')).toBeDefined();
+    expect(validateField(meta, 'diann')).toBeUndefined();
+    expect(validateField(meta, null)).toBeUndefined();
+  });
+});
+
+describe('validateField — modification-list', () => {
+  it('takes a list of entries, the empty list included', () => {
+    const meta = paramMetadataByPath['modifications.fixed']!;
+    expect(validateField(meta, [])).toBeUndefined();
+    expect(validateField(meta, ['Carbamidomethyl@C'])).toBeUndefined();
+    expect(validateField(meta, 'Carbamidomethyl@C')).toBeDefined();
+    expect(validateField(meta, null)).toBeDefined();
+  });
+});
+
 describe('validateField — multi-enum', () => {
   it('accepts an empty array', () => {
     expect(validateField(metaFor('qc_report.report_format'), [])).toBeUndefined();

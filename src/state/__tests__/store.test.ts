@@ -2,10 +2,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { previewClearTargetsForModeChange, useStore } from '../store';
 import { createDefaultState } from '../formState';
+import { emitConfig } from '../../emit/emitConfig';
+import { runValidation } from '../../validation/runValidation';
 
 beforeEach(() => {
   localStorage.clear();
-  useStore.setState(createDefaultState());
+  useStore.setState({ ...createDefaultState(), migrationNotes: undefined });
 });
 
 describe('store basics', () => {
@@ -20,6 +22,7 @@ describe('store basics', () => {
       'batch_report.skip': true,
       'skyline.group_proteins': true,
       'msconvert.do_demultiplex': true,
+      'diann.site_scoring': true,
     });
     expect(s.touched).toEqual({});
     expect(s.showAdvanced).toBe(false);
@@ -62,6 +65,7 @@ describe('store basics', () => {
       'batch_report.skip': true,
       'skyline.group_proteins': true,
       'msconvert.do_demultiplex': true,
+      'diann.site_scoring': true,
     });
     expect(s.touched).toEqual({});
     expect(s.showAdvanced).toBe(false);
@@ -268,7 +272,7 @@ describe('localStorage persistence', () => {
     expect(raw).not.toBeNull();
     const parsed = JSON.parse(raw!);
     expect(parsed.state.values.fasta).toBe('/persisted.fasta');
-    expect(parsed.version).toBe(11);
+    expect(parsed.version).toBe(12);
   });
 
   const persistedDraft = (version: number, state: Record<string, unknown>): void => {
@@ -304,7 +308,7 @@ describe('localStorage persistence', () => {
     const s = useStore.getState();
     expect(s.values['fasta']).toBe('/kept.fasta');
     expect(s.showAdvanced).toBe(true);
-    expect(s.storeVersion).toBe(11);
+    expect(s.storeVersion).toBe(12);
     // Not set where null is the default; dropped where the form has another default.
     expect('diann.mass_acc' in s.values).toBe(false);
     expect('skyline.document_name' in s.values).toBe(false);
@@ -312,6 +316,153 @@ describe('localStorage persistence', () => {
     expect(s.values['search_engine']).toBe(null);
     expect(s.values['images.proteowizard']).toBe(null);
     expect(s.touched).toEqual({ search_engine: true, fasta: true, 'images.proteowizard': true });
+  });
+
+  // v12: the workflow's modification parameters. A draft is kept, and what
+  // the workflow now stops on is taken out of it.
+  it('keeps a v11 draft, takes the removed Carafe parameters and the two old options out, and says so', async () => {
+    persistedDraft(11, {
+      ...createDefaultState(),
+      storeVersion: 11,
+      values: {
+        ...createDefaultState().values,
+        fasta: '/kept.fasta',
+        'carafe.source': 'file',
+        'carafe.spectra_file': '/train/a.mzML',
+        'carafe.include_phosphorylation': true,
+        'carafe.include_oxidized_methionine': false,
+        'carafe.max_mod_option': '-maxVar 2',
+        'carafe.cli_options': '-fdr 0.05 -fixMod 1 -clip_n_m',
+        'diann.fasta_digest_params': "--cut 'K*,R*,!*P' --unimod4 --missed-cleavages 2",
+      },
+      touched: {
+        fasta: true,
+        'carafe.source': true,
+        'carafe.spectra_file': true,
+        'carafe.include_phosphorylation': true,
+        'carafe.include_oxidized_methionine': true,
+        'carafe.max_mod_option': true,
+        'carafe.cli_options': true,
+        'diann.fasta_digest_params': true,
+      },
+    });
+    await useStore.persist.rehydrate();
+    const s = useStore.getState();
+    expect(s.storeVersion).toBe(12);
+    expect(s.values['fasta']).toBe('/kept.fasta');
+    for (const gone of [
+      'carafe.include_phosphorylation',
+      'carafe.include_oxidized_methionine',
+      'carafe.max_mod_option',
+    ]) {
+      expect(gone in s.values).toBe(false);
+      expect(gone in s.touched).toBe(false);
+    }
+    expect(s.values['modifications.variable']).toEqual(['Phospho@STY']);
+    expect(s.values['modifications.max_variable']).toBe(2);
+    expect(s.touched['modifications.variable']).toBe(true);
+    expect(s.values['carafe.cli_options']).toBe('-fdr 0.05 -clip_n_m');
+    expect(s.values['diann.fasta_digest_params']).toBe("--cut 'K*,R*,!*P' --missed-cleavages 2");
+    expect(s.migrationNotes).toHaveLength(3);
+    // What the migrated draft writes is free of everything the workflow stops on.
+    // (The comments of the file name the options; the settings must not.)
+    const out = emitConfig(s)
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('//'))
+      .join('\n');
+    expect(out).not.toMatch(/include_phosphorylation|include_oxidized_methionine|max_mod_option|--unimod4|-fixMod/);
+    expect(runValidation(s).crossFieldIssues.filter((i) => i.ruleId.includes('modification'))).toEqual([]);
+
+    useStore.getState().dismissMigrationNotes();
+    expect(useStore.getState().migrationNotes).toBeUndefined();
+  });
+
+  it('a v11 draft with nothing old in it is kept as it is, without a note', async () => {
+    persistedDraft(11, {
+      ...createDefaultState(),
+      storeVersion: 11,
+      values: { ...createDefaultState().values, fasta: '/kept.fasta' },
+      touched: { fasta: true },
+    });
+    await useStore.persist.rehydrate();
+    const s = useStore.getState();
+    expect(s.values).toEqual({ ...createDefaultState().values, fasta: '/kept.fasta' });
+    expect(s.touched).toEqual({ fasta: true });
+    expect(s.migrationNotes).toBeUndefined();
+  });
+
+  it('gives a kept draft the seed that v12 added, so that the site scoring switch shows on', async () => {
+    // As a v11 browser saved it: no diann.site_scoring among its values.
+    const v11Values: Record<string, unknown> = { ...createDefaultState().values, fasta: '/kept.fasta' };
+    delete v11Values['diann.site_scoring'];
+    persistedDraft(11, { ...createDefaultState(), storeVersion: 11, values: v11Values, touched: { fasta: true } });
+    await useStore.persist.rehydrate();
+    expect(useStore.getState().values['diann.site_scoring']).toBe(true);
+    expect(useStore.getState().touched).toEqual({ fasta: true });
+    // A draft that had turned it off keeps that.
+    persistedDraft(11, {
+      ...createDefaultState(),
+      storeVersion: 11,
+      values: { ...v11Values, 'diann.site_scoring': false },
+      touched: { 'diann.site_scoring': true },
+    });
+    await useStore.persist.rehydrate();
+    expect(useStore.getState().values['diann.site_scoring']).toBe(false);
+  });
+
+  it('a v11 draft whose digest string had lost --unimod4 asks for the fixed modification', async () => {
+    persistedDraft(11, {
+      ...createDefaultState(),
+      storeVersion: 11,
+      values: {
+        ...createDefaultState().values,
+        use_carafe: false,
+        'diann.fasta_digest_params': "--cut 'K*,R*,!*P' --missed-cleavages 1",
+      },
+      touched: { use_carafe: true, 'diann.fasta_digest_params': true },
+    });
+    await useStore.persist.rehydrate();
+    const asked = (): boolean =>
+      runValidation(useStore.getState()).crossFieldIssues.some(
+        (i) => i.ruleId === 'modifications-fixed-confirm',
+      );
+    expect(asked()).toBe(true);
+    expect(useStore.getState().migrationNotes).toHaveLength(1);
+    useStore.getState().setValue('modifications.fixed', []);
+    expect(asked()).toBe(false);
+    expect(emitConfig(useStore.getState())).toContain('modifications.fixed = []');
+  });
+
+  it('reset and loadFromConfig clear the migration notes', () => {
+    useStore.setState({ migrationNotes: ['x'] });
+    useStore.getState().loadFromConfig({ mode: 'general', values: {}, touched: {} });
+    expect(useStore.getState().migrationNotes).toBeUndefined();
+    useStore.setState({ migrationNotes: ['x'] });
+    useStore.getState().reset();
+    expect(useStore.getState().migrationNotes).toBeUndefined();
+  });
+
+  it('drops a damaged draft for the defaults instead of breaking the page', async () => {
+    for (const state of [
+      { ...createDefaultState(), values: null },
+      { ...createDefaultState(), touched: null },
+      { ...createDefaultState(), values: 'text' },
+      { ...createDefaultState(), values: [] },
+      null,
+    ]) {
+      useStore.setState({ ...createDefaultState(), migrationNotes: undefined });
+      localStorage.setItem(
+        'nf-skyline-dia-ms.config-builder.v1',
+        JSON.stringify({ version: 12, state }),
+      );
+      await useStore.persist.rehydrate();
+      const s = useStore.getState();
+      expect(s.values).toEqual(createDefaultState().values);
+      expect(s.touched).toEqual({});
+      // The form can be drawn from it.
+      expect(() => runValidation(s)).not.toThrow();
+      expect(() => emitConfig(s)).not.toThrow();
+    }
   });
 
   it('still resets a draft older than v10', async () => {

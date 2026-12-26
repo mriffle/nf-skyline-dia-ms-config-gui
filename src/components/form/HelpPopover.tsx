@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { OptionText } from './OptionText';
 
 interface HelpPopoverProps {
   readonly content: string;
@@ -12,7 +13,7 @@ const URL_RE = /(https?:\/\/[^\s<>"']+)/g;
 function renderHelpContent(text: string): ReactNode {
   const parts = text.split(URL_RE);
   return parts.map((part, i) => {
-    if (i % 2 === 0) return <Fragment key={i}>{part}</Fragment>;
+    if (i % 2 === 0) return <OptionText key={i} text={part} />;
     const trimmed = part.replace(/[.,;:!?)\]]+$/, '');
     const trailing = part.slice(trimmed.length);
     return (

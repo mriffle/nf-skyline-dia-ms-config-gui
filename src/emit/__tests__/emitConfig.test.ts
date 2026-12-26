@@ -202,7 +202,8 @@ describe('emitConfig — golden files', () => {
         use_carafe: true,
         'carafe.source': 'pdc-sample',
         'carafe.pdc_n_files': 5,
-        'carafe.include_phosphorylation': true,
+        'modifications.variable': ['Phospho@S', 'Oxidation@M', 'Phospho@TY'],
+        'modifications.max_variable': 2,
       },
     });
     checkGolden(emit(state), 'pdc-carafe-sample.config');
@@ -261,6 +262,77 @@ describe('emitConfig — golden files', () => {
         "process {\n    cpus = 4\n    memory = '16 GB'\n}\n\nprofiles {\n    standard { process.executor = 'local' }\n    cluster  { process.executor = 'slurm' }\n}\n\nincludeConfig '/net/maccoss/includes/nextflow-dia.include'",
     };
     checkGolden(emit(state), 'preserved-outer-blocks.config');
+  });
+});
+
+describe('emitConfig — modifications', () => {
+  it('no fixed modification: an empty list is written, with carbamidomethyl as a variable one', () => {
+    const state = makeState({
+      values: {
+        quant_spectra_dir: { kind: 'single', path: '/data/wide' },
+        fasta: '/db.fasta',
+        search_engine: 'diann',
+        use_carafe: false,
+        'modifications.fixed': [],
+        'modifications.variable': ['Oxidation@M', 'Carbamidomethyl@C'],
+        'diann.site_scoring': false,
+      },
+    });
+    const out = emit(state);
+    expect(out).toContain('fixed = []');
+    expect(out).toContain("variable = ['Carbamidomethyl@C', 'Oxidation@M']");
+    expect(out).toContain('diann.site_scoring = false');
+    checkGolden(out, 'general-diann-no-fixed.config');
+  });
+
+  it('writes modifications.fixed in every file, as the default when it was never set', () => {
+    expect(emit(makeState())).toContain("modifications.fixed = ['Carbamidomethyl@C']");
+    expect(emit(makeState({ values: { search_engine: 'cascadia' } }))).toContain(
+      "modifications.fixed = ['Carbamidomethyl@C']",
+    );
+  });
+
+  it('writes an empty fixed list whether or not the field counts as touched', () => {
+    const untouched: FormState = { mode: 'general', values: { 'modifications.fixed': [] }, touched: {} };
+    expect(emit(untouched)).toContain('modifications.fixed = []');
+    expect(emit(makeState({ values: { 'modifications.fixed': [] } }))).toContain('modifications.fixed = []');
+  });
+
+  it('never writes modifications.fixed = null, which the workflow refuses', () => {
+    for (const bad of [null, 'Carbamidomethyl@C', 3]) {
+      const out = emit(makeState({ values: { 'modifications.fixed': bad } }));
+      expect(out).not.toMatch(/fixed\s*=/);
+      expect(out).not.toContain('null');
+    }
+  });
+
+  it('leaves an emptied variable list out: none is the default', () => {
+    const out = emit(makeState({ values: { 'modifications.variable': [] } }));
+    expect(out).not.toMatch(/variable\s*=/);
+  });
+
+  it('writes max_variable and site scoring only when they were set', () => {
+    const out = emit(makeState({ values: { search_engine: 'diann' } }));
+    expect(out).not.toMatch(/max_variable|site_scoring/);
+  });
+
+  it('writes the lists in one form, whatever order and grouping they were given in', () => {
+    const a = emit(makeState({ values: { 'modifications.variable': ['Phospho@Y', 'Oxidation@M', 'Phospho@TS'] } }));
+    const b = emit(makeState({ values: { 'modifications.variable': ['Oxidation@M', 'Phospho@STY'] } }));
+    expect(a).toBe(b);
+    expect(a).toContain("variable = ['Oxidation@M', 'Phospho@STY']");
+  });
+
+  it('the two option strings the builder always writes hold no modification option', () => {
+    const out = emit(
+      makeState({
+        values: { search_engine: 'diann', use_carafe: true, 'carafe.source': 'file', 'carafe.spectra_file': '/t.mzML' },
+      }),
+    );
+    const assignments = out.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+    expect(assignments).toContain('fasta_digest_params =');
+    expect(assignments).toContain('cli_options =');
+    expect(assignments).not.toMatch(/--unimod4|-fixMod|-varMod|-maxVar|--var-mod/);
   });
 });
 
@@ -556,8 +628,6 @@ describe('emitConfig — Carafe values left behind are not written', () => {
     'carafe.carafe_fasta': '/train/carafe.fasta',
     'carafe.cli_options': '-fdr 0.05',
     'carafe.use_gpu': true,
-    'carafe.include_phosphorylation': true,
-    'carafe.max_mod_option': '-maxVar 2',
   };
 
   it('writes them while Carafe is on', () => {
@@ -566,8 +636,6 @@ describe('emitConfig — Carafe values left behind are not written', () => {
     expect(out).toContain("carafe_fasta = '/train/carafe.fasta'");
     expect(out).toContain("cli_options = '-fdr 0.05'");
     expect(out).toContain('use_gpu = true');
-    expect(out).toContain('include_phosphorylation = true');
-    expect(out).toContain("max_mod_option = '-maxVar 2'");
   });
 
   it('writes no carafe parameter once Carafe is turned off', () => {
@@ -591,9 +659,6 @@ describe('emitConfig — Carafe values left behind are not written', () => {
       'carafe.diann_fasta': '/d.fasta',
       'carafe.cli_options': '-x',
       'carafe.use_gpu': true,
-      'carafe.include_phosphorylation': true,
-      'carafe.include_oxidized_methionine': true,
-      'carafe.max_mod_option': '-maxVar 2',
     };
     const off = emit(makeState({ mode: 'pdc', values: { ...everything, use_carafe: false } }));
     expect(off).not.toMatch(/carafe/);

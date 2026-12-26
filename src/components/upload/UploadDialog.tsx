@@ -232,7 +232,7 @@ function IssueGroup({ tone, title, description, items }: IssueGroupProps) {
         {title}
       </summary>
       <p className="mt-1 text-[12px] text-slate-600">{description}</p>
-      <ul className={`mt-2 space-y-0.5 text-[12px] ${bodyColor}`}>
+      <ul className={`mt-2 space-y-1.5 text-[12px] ${bodyColor}`}>
         {items.map((line, i) => (
           <li key={i} className="font-mono leading-snug">
             {line}
@@ -249,6 +249,7 @@ function isDiscardIssue(issue: UploadIssue): boolean {
     case 'ignored-param':
     case 'type-mismatch':
     case 'enum-mismatch':
+    case 'unsupported-value':
       return true;
     case 'hidden-param-preserved':
     case 'range-violation':
@@ -258,6 +259,7 @@ function isDiscardIssue(issue: UploadIssue): boolean {
     case 'carafe-source-mismatch':
     case 'null-read-as-false':
     case 'carafe-multiple-inputs':
+    case 'legacy-modifications':
       return false;
   }
 }
@@ -273,6 +275,9 @@ function formatIssue(issue: UploadIssue): string {
     case 'hidden-param-preserved':
       return `${issue.path} — loaded verbatim (no UI control; value will re-emit)`;
     case 'ignored-param':
+      if (issue.path.startsWith('osprey.')) {
+        return `${issue.path} — not loaded: Osprey is not supported by this version of the configuration builder`;
+      }
       return `${issue.path} — ignored (infrastructure or deprecated)`;
     case 'type-mismatch':
       if (issue.gotType === 'null') {
@@ -302,6 +307,13 @@ function formatIssue(issue: UploadIssue): string {
       return `carafe.source = '${issue.sourceFromFile}' but data suggests '${issue.sourceInferred}'`;
     case 'null-read-as-false':
       return `${issue.path} — "= null" read as false (the workflow treats it as off)`;
+    case 'unsupported-value':
+      if (issue.path === 'search_engine') {
+        return `search_engine = '${issue.got}' — Osprey is not supported by this version of the configuration builder; the line was not loaded, and neither are the osprey.* parameters`;
+      }
+      return `${issue.path} = '${issue.got}' — not supported by this version of the configuration builder`;
+    case 'legacy-modifications':
+      return issue.text;
     case 'carafe-multiple-inputs': {
       const others = issue.paths.filter((p) => p !== issue.used);
       return `More than one Carafe input is set (${issue.paths.join(', ')}); the workflow allows one. ${issue.used} is used; ${others.join(', ')} will not be written unless you change the Carafe input source`;

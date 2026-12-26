@@ -244,6 +244,77 @@ describe('mapToState — string-or-list coercion', () => {
   });
 });
 
+describe('mapToState — modifications', () => {
+  it('loads the two lists as written, entries outside the table included', () => {
+    const r = mapToState([
+      e('modifications.fixed', []),
+      e('modifications.variable', ['Phospho@STY', 'Sulfo@Y']),
+      e('modifications.max_variable', 2),
+      e('diann.site_scoring', false),
+    ]);
+    expect(r.report.issues).toEqual([]);
+    expect(r.state.values['modifications.fixed']).toEqual([]);
+    expect(r.state.values['modifications.variable']).toEqual(['Phospho@STY', 'Sulfo@Y']);
+    expect(r.state.values['modifications.max_variable']).toBe(2);
+    expect(r.state.values['diann.site_scoring']).toBe(false);
+    // The entry the table lacks is kept for the user to see, and blocks the download.
+    const fired = runValidation(r.state).crossFieldIssues.map((i) => i.ruleId);
+    expect(fired).toContain('modifications-entries-known');
+  });
+
+  it('wraps a single entry in a list (the workflow takes a list only)', () => {
+    const r = mapToState([e('modifications.variable', 'Oxidation@M')]);
+    expect(r.state.values['modifications.variable']).toEqual(['Oxidation@M']);
+    expect(issueKinds(r.report.issues)).toEqual(['string-coerced-to-list']);
+  });
+
+  it('does not load null into either list', () => {
+    const r = mapToState([e('modifications.fixed', null), e('modifications.variable', null)]);
+    expect('modifications.fixed' in r.state.values).toBe(false);
+    expect('modifications.variable' in r.state.values).toBe(false);
+    expect(issueKinds(r.report.issues)).toEqual(['type-mismatch', 'type-mismatch']);
+  });
+
+  it('keeps max_variable outside 1 to 5 with a note; the field then reports it', () => {
+    const r = mapToState([e('modifications.max_variable', 9)]);
+    expect(r.state.values['modifications.max_variable']).toBe(9);
+    expect(issueKinds(r.report.issues)).toEqual(['range-violation']);
+    expect(runValidation(r.state).fieldErrors['modifications.max_variable']).toBeDefined();
+  });
+});
+
+describe('mapToState — Osprey, which this version does not offer', () => {
+  it("does not load search_engine = 'osprey', in either spelling", () => {
+    for (const engine of ['osprey', 'Osprey']) {
+      const r = mapToState([e('search_engine', engine, 4), e('fasta', '/db.fasta')]);
+      expect('search_engine' in r.state.values).toBe(false);
+      expect(findIssue(r.report.issues, 'unsupported-value')).toEqual({
+        kind: 'unsupported-value',
+        path: 'search_engine',
+        got: engine,
+        line: 4,
+      });
+    }
+  });
+
+  it('discards the osprey.* parameters as ignored', () => {
+    const r = mapToState([
+      e('osprey.resolution', 'hram'),
+      e('osprey.library_params', '--enzyme 1'),
+      e('osprey.run_fdr', 0.01),
+    ]);
+    expect(issueKinds(r.report.issues)).toEqual(['ignored-param', 'ignored-param', 'ignored-param']);
+    expect(Object.keys(r.state.values).filter((k) => k.startsWith('osprey'))).toEqual([]);
+  });
+
+  it('does not list Osprey among the allowed values of another mismatch', () => {
+    const r = mapToState([e('search_engine', 'comet')]);
+    const issue = findIssue(r.report.issues, 'enum-mismatch');
+    expect(issue!.allowed).not.toContain('osprey');
+    expect(issue!.allowed).toContain('diann');
+  });
+});
+
 describe('mapToState — mode inference', () => {
   it('detects general mode by default', () => {
     const r = mapToState([e('fasta', '/db.fasta')]);

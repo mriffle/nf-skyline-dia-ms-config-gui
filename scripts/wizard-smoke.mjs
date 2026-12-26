@@ -90,6 +90,11 @@ async function main() {
   await page.screenshot({ path: `${SCREENSHOTS_DIR}/08-empirical.png`, fullPage: true });
   await page.getByRole('button', { name: 'Next' }).click();
 
+  // 8b. Modifications — defaults.
+  await page.waitForSelector('text=Maximum variable modifications per peptide');
+  await page.screenshot({ path: `${SCREENSHOTS_DIR}/08b-modifications.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Next' }).click();
+
   // 9. Skyline — default (Build).
   await page.waitForSelector('text=Skyline document');
   await page.screenshot({ path: `${SCREENSHOTS_DIR}/09-skyline.png`, fullPage: true });

@@ -10,6 +10,7 @@
 import type { FormState } from '../params/paramMetadata';
 import type { MetadataTable } from '../metadata/types';
 import { columnValues, variableColumns, replicateNames } from '../metadata/options';
+import { modificationRules } from './modificationRules';
 
 export interface CrossFieldRule {
   readonly id: string;
@@ -914,6 +915,7 @@ export const crossFieldRules: readonly CrossFieldRule[] = Object.freeze([
   ruleMsconvertOnlyVendorRaw,
   ruleQcReportFormatRequired,
   rulePdcGeneDataRequiresGroupByGene,
+  ...modificationRules,
   ruleMetadataColorVars,
   ruleMetadataExcludeReplicates,
   ruleMetadataBatch1,

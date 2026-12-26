@@ -45,7 +45,10 @@ export type Widget =
   // constrained select (single) / checkbox group (multi) sourced from the
   // table; otherwise they fall back to a free-text input / chip list.
   | 'metadata-single'
-  | 'metadata-multi';
+  | 'metadata-multi'
+  // Checkboxes over the workflow's table of modifications
+  // (params/modifications.ts). Stores a list of `<name>@<sites>` entries.
+  | 'modification-list';
 
 export type SectionId =
   | 'essentials'
@@ -53,6 +56,7 @@ export type SectionId =
   | 'input-pdc'
   | 'search'
   | 'library'
+  | 'modifications'
   | 'fasta-skyline'
   | 'metadata'
   | 'msconvert'
@@ -100,6 +104,10 @@ export interface ParamMeta {
   // When the predicate returns false, the param falls back to the normal
   // emit-only-touched rule.
   readonly alwaysEmit?: boolean | ((s: FormState) => boolean);
+  // An empty list is a value of its own for this parameter and is written
+  // (modifications.fixed = [] is "no fixed modification", not "use the
+  // default"). Everywhere else a field emptied by the user is left out.
+  readonly emptyListIsValue?: boolean;
   // Opt-in to bind a ParamMeta entry to a schema path marked hidden: true.
   // The hard rule is that hidden schema params don't appear in the UI; set
   // this when a specific hidden param is deliberately surfaced (e.g.
@@ -129,7 +137,32 @@ export const IGNORED_PARAM_PATHS: ReadonlySet<string> = new Set([
   // Legacy / deprecated aliases not surfaced in the UI. The schema does not
   // mark these hidden, but the workflow treats them as legacy.
   'panorama_upload',
+  // Osprey (search_engine = 'osprey') is in the workflow's schema, and this
+  // version of the builder does not offer it: Osprey support is a later
+  // release of its own (maintainer's decision, 2026-12-24). Until then its
+  // parameters are not surfaced and an uploaded one is discarded.
+  'osprey.resolution',
+  'osprey.fragment_tolerance',
+  'osprey.fragment_unit',
+  'osprey.run_fdr',
+  'osprey.experiment_fdr',
+  'osprey.protein_fdr',
+  'osprey.fdr_level',
+  'osprey.shared_peptides',
+  'osprey.search_params',
+  'osprey.library_params',
+  'osprey.training_params',
 ]);
+
+// Enum values of the schema that the form does not offer and an upload does
+// not load. See the note on Osprey above.
+export const HIDDEN_ENUM_VALUES: Readonly<Record<string, readonly string[]>> = {
+  search_engine: ['osprey', 'Osprey'],
+};
+
+export function isHiddenEnumValue(path: string, value: unknown): boolean {
+  return typeof value === 'string' && (HIDDEN_ENUM_VALUES[path]?.includes(value) ?? false);
+}
 
 // Form fields for which null is a value of its own rather than "not set".
 // search_engine = null is the workflow's no-search mode.
@@ -473,7 +506,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'diann.search_params',
     section: 'search',
     label: 'DIA-NN search parameters',
-    help: 'Command-line flags appended to DIA-NN search invocations. Do not put --mass-acc, --mass-acc-ms1 or --window here; use the mass accuracy and scan window fields.',
+    help: 'Command-line flags appended to DIA-NN search invocations. Do not put --mass-acc, --mass-acc-ms1 or --window here; use the mass accuracy and scan window fields. Do not put a modification option here either (--var-mod, --unimod4, --peptidoforms and the like): use the Modifications section.',
     tier: 'advanced',
     widget: 'text',
     visibleWhen: searchEngineIs('diann', 'DiaNN'),
@@ -485,7 +518,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'diann.fasta_digest_params',
     section: 'search',
     label: 'DIA-NN FASTA digest parameters',
-    help: 'Flags used when DIA-NN predicts a library from the FASTA. Controls enzyme, missed cleavages, peptide-length and charge bounds. Also used, whatever the search engine, by the library prediction Carafe runs when it is given no peptide-results file.',
+    help: 'Flags used when DIA-NN predicts a library from the FASTA. Controls enzyme, missed cleavages, peptide-length and charge bounds. Also used, whatever the search engine, by the library prediction Carafe runs when it is given no peptide-results file. Do not put a modification option here (--unimod4, --var-mod, --var-mods and the like): the workflow writes them from the Modifications section.',
     tier: 'advanced',
     widget: 'text',
     // Shown wherever the workflow uses it (workflows/carafe.nf passes it to
@@ -595,9 +628,6 @@ export const paramMetadata: readonly ParamMeta[] = [
       'carafe.diann_fasta',
       'carafe.cli_options',
       'carafe.use_gpu',
-      'carafe.include_phosphorylation',
-      'carafe.include_oxidized_methionine',
-      'carafe.max_mod_option',
     ],
   },
   {
@@ -703,15 +733,10 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'carafe.cli_options',
     section: 'library',
     label: 'Carafe CLI options',
-    help: 'Extra Carafe command-line options. Do not set -mode, -varMod, -maxVar, -ms, -db, -i, -se, -lf_type, or -device here; the workflow manages those.',
+    help: 'Extra Carafe command-line options. Do not set -ms, -db, -i, -se, -lf_type or -device here; the workflow manages those. Do not set a modification option either (-fixMod, -varMod, -maxVar, -mode, -user_var_mods, -mod2mass): the workflow writes them from the Modifications section, and stops when it finds one here.',
     tier: 'advanced',
     widget: 'textarea',
     visibleWhen: carafeEnabled,
-    // Upstream nextflow_schema.json has default: "" but the workflow's
-    // nextflow.config sets a long real default. Override here for UI hint
-    // and placeholder only.
-    defaultOverride:
-      '-fdr 0.01 -ptm_site_prob 0.75 -ptm_site_qvalue 0.01 -itol 20 -itolu ppm -rf -rf_rt_win auto -cor 0.8 -min_mz 200 -n_ion_min 2 -c_ion_min 2 -enzyme 2 -miss_c 1 -fixMod 1 -clip_n_m -minLength 7 -maxLength 35 -min_pep_mz 300 -max_pep_mz 1800 -min_pep_charge 2 -max_pep_charge 4 -lf_frag_mz_min 200 -lf_frag_mz_max 1800 -lf_top_n_frag 20 -lf_min_n_frag 2 -lf_frag_n_min 2 -tf all -nm -nf 4 -min_n 4 -valid -na 0 -ez -fast',
     // Surfaced in every Carafe-enabled config so users see exactly which
     // flags ran (and have a copy of the long default in front of them).
     alwaysEmit: carafeEnabled,
@@ -730,38 +755,49 @@ export const paramMetadata: readonly ParamMeta[] = [
     alwaysEmit: carafeEnabled,
     group: 'Carafe options',
   },
+
+  // =====================================================================
+  // modifications
+  // =====================================================================
   {
-    path: 'carafe.include_phosphorylation',
-    section: 'library',
-    label: 'Include phosphorylation',
-    help: 'Add phosphorylation as a variable modification in the generated library.',
-    tier: 'advanced',
-    widget: 'boolean',
-    visibleWhen: carafeEnabled,
-    group: 'Carafe options',
+    path: 'modifications.fixed',
+    section: 'modifications',
+    label: 'Fixed modifications',
+    help: 'Modifications that are on every copy of a residue. Carbamidomethylated cysteine (the default, for alkylated samples) or none; no other fixed modification is supported in this version. Always written to the generated config, so that the file says which of the two was meant.',
+    tier: 'common',
+    widget: 'modification-list',
+    alwaysEmit: true,
+    emptyListIsValue: true,
   },
   {
-    path: 'carafe.include_oxidized_methionine',
-    section: 'library',
-    label: 'Include oxidized methionine',
-    help: 'Add oxidized methionine as a variable modification in the generated library.',
-    tier: 'advanced',
-    widget: 'boolean',
-    visibleWhen: carafeEnabled,
-    group: 'Carafe options',
+    path: 'modifications.variable',
+    section: 'modifications',
+    label: 'Variable modifications',
+    help: 'Modifications that are on some copies of a residue. The default is none. The workflow gives them to every program of the run: the program that predicts the library, the search engine and Skyline. Which ones can be chosen depends on what makes the spectral library (DIA-NN, Carafe, Cascadia, or a library of your own, which may hold any of them). Each one makes the library larger and the search slower; ask for the modifications the experiment is about.',
+    tier: 'common',
+    widget: 'modification-list',
   },
   {
-    path: 'carafe.max_mod_option',
-    section: 'library',
-    label: 'Carafe max-modification option',
-    help: 'Override the per-peptide variable-modification cap (e.g. -maxVar 1). Ignored when no variable modifications are included.',
-    tier: 'advanced',
-    widget: 'text',
-    visibleWhen: (s) =>
-      carafeEnabled(s) &&
-      (s.values['carafe.include_phosphorylation'] === true ||
-        s.values['carafe.include_oxidized_methionine'] === true),
-    group: 'Carafe options',
+    path: 'modifications.max_variable',
+    section: 'modifications',
+    label: 'Maximum variable modifications per peptide',
+    help: 'The most variable modifications on one peptide, all kinds together (1 to 5). Not used without a variable modification. The predicted library grows very fast with it: phosphorylation with 3 is about 12 times the library without modifications.',
+    tier: 'common',
+    widget: 'number',
+  },
+  {
+    path: 'diann.site_scoring',
+    section: 'modifications',
+    label: 'DIA-NN site scoring',
+    help: 'Whether DIA-NN scores where on the peptide a variable modification sits, and reports a modified peptide only where the evidence supports that position. Used only with a variable modification and a DIA-NN 2 image: DIA-NN 1.8.1, the default image, has no site scoring the workflow can use. With it DIA-NN reports fewer positional isomers. With another search engine it applies to the DIA-NN search that makes the training data of Carafe.',
+    tier: 'common',
+    widget: 'boolean',
+    // The DIA-NN search, and the search that makes Carafe's training data
+    // with another engine (workflows/carafe.nf gives it the modifications by
+    // this setting). Not with Cascadia, whose library is its own model's: the
+    // Carafe switch is on by default and has no field to turn it off in the
+    // wizard's Cascadia branch.
+    visibleWhen: (s) => !searchEngineIs('cascadia', 'CascaDIA', 'Cascadia')(s) && workflowRunsDiann(s),
   },
 
   // =====================================================================

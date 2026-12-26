@@ -42,6 +42,12 @@ export const sections: readonly Section[] = [
       'Either a user-supplied spectral library or an optional Carafe library-generation step performed before search.',
   },
   {
+    id: 'modifications',
+    title: 'Modifications',
+    blurb:
+      'Fixed and variable modifications, stated once for every program of the run: the workflow writes the options of DIA-NN, Carafe and Skyline from them.',
+  },
+  {
     id: 'fasta-skyline',
     title: 'Skyline document',
     blurb: 'Skyline document, template, report, and protein-grouping options. (Background FASTA lives in Essentials at the top of the form.)',

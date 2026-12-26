@@ -100,7 +100,8 @@ describe('parseConfig — golden spot checks', () => {
     const m = entryMap(r.entries);
     expect(m['pdc.study_id']).toBe('PDC000504');
     expect(m['carafe.pdc_n_files']).toBe(5);
-    expect(m['carafe.include_phosphorylation']).toBe(true);
+    expect(m['modifications.variable']).toEqual(['Oxidation@M', 'Phospho@STY']);
+    expect(m['modifications.max_variable']).toBe(2);
     expect(typeof m['carafe.cli_options']).toBe('string');
   });
 

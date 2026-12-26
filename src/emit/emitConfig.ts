@@ -25,6 +25,8 @@ import {
   hasPreservedProfilesBlock,
 } from '../params/paramMetadata';
 import { sections, type Section } from '../params/sections';
+import { normalizeModificationList } from '../params/modifications';
+import { fixedQuestionOpen } from '../params/legacyModifications';
 import { toGroovyLiteral } from './groovyLiteral';
 import { encodeUrlsDeep } from './encodeUrl';
 import {
@@ -129,6 +131,15 @@ const CARAFE_FIELD_BY_PATH: ReadonlyMap<string, ParamMeta> = (() => {
   return out;
 })();
 
+// An older configuration may have meant "no fixed modification", and the user
+// has not said yet (params/legacyModifications.ts). Until then the line is
+// left out, so that the text of the preview does not answer for them: applied
+// as it is (Edit, then Apply), it asks again. The download is blocked
+// meanwhile by the `modifications-fixed-confirm` rule.
+function isUnansweredFixedModification(path: string, state: FormState): boolean {
+  return path === 'modifications.fixed' && fixedQuestionOpen(state);
+}
+
 function isLeftoverCarafeValue(path: string, state: FormState): boolean {
   const field = CARAFE_FIELD_BY_PATH.get(path);
   if (!field) return false;
@@ -184,6 +195,11 @@ function normalizeQuantSpectraDir(value: unknown): unknown {
 function normalizeValue(path: string, value: unknown): unknown {
   if (path === 'quant_spectra_dir') {
     return normalizeQuantSpectraDir(value);
+  }
+  if (paramMetadataByPath[path]?.widget === 'modification-list') {
+    // Never anything but a list: the workflow refuses modifications.fixed =
+    // null. A value that is no list is left out, which is the default.
+    return Array.isArray(value) ? normalizeModificationList(value) : undefined;
   }
   return value;
 }
@@ -245,7 +261,11 @@ function collectEntries(state: FormState): OrderedEntry[] {
     // cleared it — treat it as unset and don't emit it. alwaysEmit paths
     // pass dropEmpty=false so a deliberate empty override (e.g. clearing
     // carafe.cli_options) still round-trips.
-    if (dropEmpty && isEmptyEmitValue(value)) return;
+    // The exception is a parameter for which an empty list is a value of
+    // its own (modifications.fixed = [] is "none", not "the default").
+    const emptyIsValue =
+      Array.isArray(value) && paramMetadataByPath[path]?.emptyListIsValue === true;
+    if (dropEmpty && isEmptyEmitValue(value) && !emptyIsValue) return;
     const finalValue = isUrlBearingPath(path) ? encodeUrlsDeep(value) : value;
     seenPaths.add(path);
     entries.push({ path, value: finalValue, order: info.order });
@@ -265,6 +285,7 @@ function collectEntries(state: FormState): OrderedEntry[] {
   for (const meta of paramMetadata) {
     if (!isAlwaysEmit(meta, state)) continue;
     if (seenPaths.has(meta.path)) continue;
+    if (isUnansweredFixedModification(meta.path, state)) continue;
     const rawValue =
       meta.path in state.values ? state.values[meta.path] : getEffectiveDefault(meta);
     consider(meta.path, rawValue, false);

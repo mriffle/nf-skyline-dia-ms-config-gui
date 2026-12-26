@@ -6,6 +6,15 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Config text and parameter names are shown letter for letter. JetBrains Mono
+   has ligatures, and would draw the `->` of `Gln->pyro-Glu` as an arrow. */
+.font-mono,
+code,
+pre,
+textarea {
+  font-variant-ligatures: none;
+}
+
 html,
 body,
 #root {

@@ -4,6 +4,7 @@ import { useStore } from '../../state/store';
 import { emitConfig } from '../../emit/emitConfig';
 import { runValidation } from '../../validation/runValidation';
 import { runLoadPipeline } from '../../parse/loadPipeline';
+import { carryOpenFixedQuestion } from '../../params/legacyModifications';
 import type { MapResult } from '../../parse/mapToState';
 import type { ParseResult } from '../../parse/types';
 import type { FormState } from '../../params/paramMetadata';
@@ -77,13 +78,16 @@ export function PreviewPane({ onEditingChange }: PreviewPaneProps) {
   };
 
   const commit = (next: FormState): void => {
-    loadFromConfig(next);
+    // An open question about the fixed modification is not in the text.
+    loadFromConfig(carryOpenFixedQuestion(useStore.getState(), next));
     setPending(null);
     setEditingState(false);
   };
 
   const onApply = (): void => {
-    const outcome = runLoadPipeline(draft);
+    // The text began as this version's own: it opens no question about the
+    // fixed modification (one that is open already is kept, see commit).
+    const outcome = runLoadPipeline(draft, { askAboutFixedModification: false });
     if (outcome.kind === 'syntax-errors') {
       setErrorVariant({ kind: 'syntax-errors', issues: outcome.issues });
       return;

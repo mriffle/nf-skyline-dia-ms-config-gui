@@ -4,6 +4,7 @@
 import { useValidation } from '../../hooks/useValidation';
 import { goToField } from '../../lib/goToField';
 import { paramMetadataByPath } from '../../params/paramMetadata';
+import { OptionText } from './OptionText';
 
 interface ValidationSummaryProps {
   // Set where the form is on the page (FormPane): clicking an issue that
@@ -80,7 +81,9 @@ export function ValidationSummary({ revealAdvanced = false }: ValidationSummaryP
           </span>
         ) : null}
       </p>
-      <ul className="mt-2 space-y-1">
+      {/* The banner is sticky: a long list scrolls inside it, so that it
+          cannot cover the field a click on an issue goes to. */}
+      <ul className="mt-2 max-h-[30vh] space-y-1 overflow-y-auto">
         {items.map((iss, i) => {
           const colorClass =
             iss.severity === 'error'
@@ -103,7 +106,7 @@ export function ValidationSummary({ revealAdvanced = false }: ValidationSummaryP
                 <span className="sr-only">
                   {iss.severity === 'error' ? 'Error: ' : 'Warning: '}
                 </span>
-                {iss.message}
+                <OptionText text={iss.message} />
               </button>
             </li>
           );

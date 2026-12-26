@@ -26,6 +26,8 @@ export interface LoadPipelineOptions {
   // Skip the pre-flight well-formedness gate. Only set this for the
   // explicit "Import anyway" override — never on the default path.
   readonly skipWellFormedness?: boolean;
+  // Passed on to mapToState: false for text from the preview's editor.
+  readonly askAboutFixedModification?: boolean;
 }
 
 export function runLoadPipeline(
@@ -56,6 +58,8 @@ export function runLoadPipeline(
     return { kind: 'no-params', hadParamsBlock: parsed.hadParamsBlock, errors };
   }
 
-  const mapped = mapToState(parsed.entries, parsed.preservedOuterBlocks);
+  const mapped = mapToState(parsed.entries, parsed.preservedOuterBlocks, {
+    askAboutFixedModification: options.askAboutFixedModification,
+  });
   return { kind: 'ok', parsed, mapped };
 }

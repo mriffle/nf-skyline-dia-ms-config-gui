@@ -109,6 +109,33 @@
       ],
       "hidden": true
     },
+    "modifications": {
+      "type": "object",
+      "properties": {
+        "fixed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9>-]*@([A-Z]+|Protein_N-term|N-term(:[A-Z])?)$"
+          },
+          "default": ["Carbamidomethyl@C"]
+        },
+        "variable": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9>-]*@([A-Z]+|Protein_N-term|N-term(:[A-Z])?)$"
+          },
+          "default": []
+        },
+        "max_variable": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 1
+        }
+      }
+    },
     "search_engine": {
       "type": "string",
       "default": "encyclopedia",
@@ -119,7 +146,9 @@
         "DiaNN",
         "EncyclopeDIA",
         "CascaDIA",
-        "Cascadia"
+        "Cascadia",
+        "osprey",
+        "Osprey"
       ]
     },
     "email": {
@@ -203,23 +232,11 @@
         },
         "cli_options": {
           "type": "string",
-          "default": ""
+          "default": "-fdr 0.01 -ptm_site_prob 0.75 -ptm_site_qvalue 0.01 -itol 20 -itolu ppm -rf -rf_rt_win auto -cor 0.8 -min_mz 200 -n_ion_min 2 -c_ion_min 2 -enzyme 2 -miss_c 1 -clip_n_m -minLength 7 -maxLength 35 -min_pep_mz 300 -max_pep_mz 1800 -min_pep_charge 2 -max_pep_charge 4 -lf_frag_mz_min 200 -lf_frag_mz_max 1800 -lf_top_n_frag 20 -lf_min_n_frag 2 -lf_frag_n_min 2 -tf all -nm -nf 4 -min_n 4 -valid -na 0 -ez -fast"
         },
         "use_gpu": {
           "type": "boolean",
           "default": false
-        },
-        "include_phosphorylation": {
-          "type": "boolean",
-          "default": false
-        },
-        "include_oxidized_methionine": {
-          "type": "boolean",
-          "default": false
-        },
-        "max_mod_option": {
-          "type": "string",
-          "default": "-maxVar 1"
         },
         "pdc_files": {
           "anyOf": [
@@ -443,7 +460,7 @@
         },
         "fasta_digest_params": {
           "type": "string",
-          "default": "--cut 'K*,R*,!*P' --unimod4 --missed-cleavages 1 --min-pep-len 8 --min-pr-charge 2 --max-pr-charge 3 --max-pep-len 30"
+          "default": "--cut 'K*,R*,!*P' --missed-cleavages 1 --min-pep-len 8 --min-pr-charge 2 --max-pr-charge 3 --max-pep-len 30"
         },
         "mass_acc": {
           "type": "number",
@@ -468,6 +485,10 @@
         "chrom_lib_scan_window": {
           "type": "integer",
           "minimum": 1
+        },
+        "site_scoring": {
+          "type": "boolean",
+          "default": true
         },
         "calibration_n_files": {
           "type": "integer",
@@ -515,6 +536,63 @@
           "minimum": 0.0,
           "maximum": 1.0,
           "default": 0.8
+        }
+      }
+    },
+    "osprey": {
+      "type": "object",
+      "properties": {
+        "library_params": {
+          "type": "string",
+          "default": "--enzyme 1 --miss-c 1 --min-length 8 --max-length 30 --min-pep-charge 2 --max-pep-charge 3"
+        },
+        "training_params": {
+          "type": "string",
+          "default": "--cor 0.8 --n-ion-min 2 --c-ion-min 2 --valid"
+        },
+        "resolution": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "hram", "unit"]
+        },
+        "fragment_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "fragment_unit": {
+          "type": "string",
+          "enum": ["ppm", "mz"]
+        },
+        "run_fdr": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 0.01
+        },
+        "experiment_fdr": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 0.01
+        },
+        "protein_fdr": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 0.01
+        },
+        "fdr_level": {
+          "type": "string",
+          "default": "precursor",
+          "enum": ["precursor", "peptide", "both"]
+        },
+        "shared_peptides": {
+          "type": "string",
+          "default": "all",
+          "enum": ["all", "razor", "unique"]
+        },
+        "search_params": {
+          "type": "string"
         }
       }
     },
@@ -719,6 +797,14 @@
         "carafe_gpu": {
           "type": "string",
           "default": "quay.io/protio/carafe:2.2.0-gpu"
+        },
+        "osprey": {
+          "type": "string",
+          "default": "quay.io/protio/osprey:26.1.1.348"
+        },
+        "osprey_gpu": {
+          "type": "string",
+          "default": "quay.io/protio/osprey:26.1.1.348-gpu"
         }
       },
       "additionalProperties": false,

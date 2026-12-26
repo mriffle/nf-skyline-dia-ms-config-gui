@@ -103,6 +103,42 @@ describe('round-trip — byte-stable on goldens with realistic full state', () =
   }
 });
 
+// "No fixed modification" is an empty list. It must come back out as one: left
+// out, it would silently become the workflow's default, carbamidomethyl C.
+describe('round-trip — modifications.fixed = []', () => {
+  const source = (fixed: string): string =>
+    ['params {', "    search_engine = 'diann'", "    fasta = '/db.fasta'", `    modifications.fixed = ${fixed}`, '}', ''].join('\n');
+
+  it('an empty fixed list is loaded as one and written back as one', () => {
+    const parsed = parseConfig(source('[]'));
+    expect(parsed.errors).toEqual([]);
+    const mapped = mapToState(parsed.entries, parsed.preservedOuterBlocks);
+    expect(mapped.report.issues).toEqual([]);
+    expect(mapped.state.values['modifications.fixed']).toEqual([]);
+    expect(mapped.state.touched['modifications.fixed']).toBe(true);
+    const first = emitConfig(mapped.state, FIXED_OPTIONS);
+    expect(first).toContain('modifications.fixed = []');
+    // And again, from what was written.
+    const second = loadAndEmit(first);
+    expect(second).toContain('modifications.fixed = []');
+    expect(loadAndEmit(second)).toBe(second);
+  });
+
+  it('the default comes back as the default', () => {
+    expect(loadAndEmit(source("['Carbamidomethyl@C']"))).toContain("modifications.fixed = ['Carbamidomethyl@C']");
+  });
+
+  it('null is not loaded and never written: the workflow refuses it', () => {
+    const parsed = parseConfig(source('null'));
+    const mapped = mapToState(parsed.entries, parsed.preservedOuterBlocks);
+    expect('modifications.fixed' in mapped.state.values).toBe(false);
+    expect(mapped.report.issues.map((i) => i.kind)).toEqual(['type-mismatch']);
+    const out = emitConfig(mapped.state, FIXED_OPTIONS);
+    expect(out).toContain("modifications.fixed = ['Carbamidomethyl@C']");
+    expect(out).not.toContain('fixed = null');
+  });
+});
+
 // `x = null` on a parameter whose default is null is how the workflow's own
 // nextflow.config writes "unset". It loads as not set, so the line is not
 // written back: the output is an override file and the line overrode nothing.

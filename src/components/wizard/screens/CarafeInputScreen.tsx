@@ -30,9 +30,6 @@ export function CarafeInputScreen() {
         <Field path="carafe.carafe_fasta" bypassTier />
         <Field path="carafe.diann_fasta" bypassTier />
         <Field path="carafe.use_gpu" bypassTier />
-        <Field path="carafe.include_phosphorylation" bypassTier />
-        <Field path="carafe.include_oxidized_methionine" bypassTier />
-        <Field path="carafe.max_mod_option" bypassTier />
         <Field path="carafe.cli_options" bypassTier />
       </WizardAdvancedSection>
     </div>

@@ -142,6 +142,62 @@ describe('UploadControl — successful upload', () => {
   });
 });
 
+describe('UploadControl — a configuration from before the modification parameters', () => {
+  const OLD_CONFIG = `
+params {
+  fasta = '/db.fasta'
+  quant_spectra_dir = '/data/wide'
+  search_engine = 'diann'
+  diann.fasta_digest_params = '--unimod4 --missed-cleavages 1'
+  carafe {
+    spectra_file = '/train/a.mzML'
+    cli_options = '-fdr 0.01 -fixMod 1'
+    include_phosphorylation = true
+  }
+}
+`;
+
+  it('says in the dialog what was taken out and what was written instead, then loads it', async () => {
+    const user = userEvent.setup();
+    render(<UploadControl />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, makeFile('old.config', OLD_CONFIG));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+
+    expect(screen.getByText('3 loaded with notes')).toBeInTheDocument();
+    expect(screen.getByText(/carafe\.include_phosphorylation was removed.*Phospho@STY/)).toBeInTheDocument();
+    expect(screen.getByText(/--unimod4 was removed from diann\.fasta_digest_params/)).toBeInTheDocument();
+    expect(screen.getByText(/-fixMod 1 was removed from carafe\.cli_options/)).toBeInTheDocument();
+    // Dealt with, so not listed as discarded.
+    expect(screen.queryByText(/discarded/)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Load' }));
+    const { values } = useStore.getState();
+    expect(values['modifications.variable']).toEqual(['Phospho@STY']);
+    expect(values['diann.fasta_digest_params']).toBe('--missed-cleavages 1');
+    expect(values['carafe.cli_options']).toBe('-fdr 0.01');
+    expect('carafe.include_phosphorylation' in values).toBe(false);
+  });
+
+  it('says that Osprey is not supported, and discards its lines', async () => {
+    const user = userEvent.setup();
+    render(<UploadControl />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(
+      input,
+      makeFile('osprey.config', "params {\n  fasta = '/db.fasta'\n  search_engine = 'osprey'\n  osprey.resolution = 'hram'\n}\n"),
+    );
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+    expect(screen.getByText('2 discarded')).toBeInTheDocument();
+    expect(screen.getByText(/search_engine = 'osprey' — Osprey is not supported by this version/)).toBeInTheDocument();
+    expect(screen.getByText(/osprey\.resolution — not loaded: Osprey is not supported by this version/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load' }));
+    // The form keeps its own default engine; nothing of Osprey is in it.
+    expect(useStore.getState().values['search_engine']).toBe('diann');
+    expect(Object.keys(useStore.getState().values).some((k) => k.startsWith('osprey'))).toBe(false);
+  });
+});
+
 describe('UploadControl — replace warning', () => {
   it('shows a replace warning when the current form has touched values', async () => {
     const user = userEvent.setup();

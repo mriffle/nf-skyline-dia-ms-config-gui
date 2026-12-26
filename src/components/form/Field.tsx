@@ -22,6 +22,7 @@ import { SpectraSourceRadio } from '../widgets/SpectraSourceRadio';
 import { BatchMapBuilder } from '../widgets/BatchMapBuilder';
 import { MetadataSingleSelect } from '../widgets/MetadataSingleSelect';
 import { MetadataMultiSelect } from '../widgets/MetadataMultiSelect';
+import { ModificationPicker } from '../widgets/ModificationPicker';
 import type { WidgetProps } from '../widgets/types';
 
 interface FieldProps {
@@ -108,6 +109,8 @@ function renderWidget(props: WidgetProps) {
       return <MetadataSingleSelect {...props} />;
     case 'metadata-multi':
       return <MetadataMultiSelect {...props} />;
+    case 'modification-list':
+      return <ModificationPicker {...props} />;
     case 'glob-regex-pair':
       return <GlobRegexPair {...props} />;
     case 'spectra-source':

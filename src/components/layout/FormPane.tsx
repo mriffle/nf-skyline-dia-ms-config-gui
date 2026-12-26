@@ -5,6 +5,7 @@ import { ModeToggle } from '../ModeToggle';
 import { AdvancedToggle } from '../form/AdvancedToggle';
 import { ValidationSummary } from '../form/ValidationSummary';
 import { PreservedBlocksNotice } from '../form/PreservedBlocksNotice';
+import { MigrationNotice } from '../form/MigrationNotice';
 import { Section } from '../form/Section';
 import { sections } from '../../params/sections';
 
@@ -15,6 +16,7 @@ export function FormPane() {
         <ModeToggle />
         <AdvancedToggle />
       </div>
+      <MigrationNotice />
       <ValidationSummary revealAdvanced />
       <PreservedBlocksNotice />
       <div className="space-y-12">

@@ -42,6 +42,9 @@ npm run update-schema  # fetch latest schema from mriffle/nf-skyline-dia-ms@main
                        # then regen
 ```
 
+`update-schema` reads the workflow's `main`. For workflow work that is on a
+branch, copy `nextflow_schema.json` across by hand and run `regen-schema`.
+
 ## Repository layout
 
 ```
@@ -60,15 +63,21 @@ npm run update-schema  # fetch latest schema from mriffle/nf-skyline-dia-ms@main
     ├── params/
     │   ├── schemaTypes.ts              types for the schema-derived module
     │   ├── schemaDerived.generated.ts  AUTO-GENERATED, committed; never hand-edit
-    │   ├── sections.ts                 10 ordered UI sections
+    │   ├── sections.ts                 12 ordered UI sections
     │   ├── paramMetadata.ts            hand-authored UX overlay; PRIMARY edit target
-    │   └── nullPolicy.ts               what `x = null` means per field (upload + draft migration)
+    │   ├── nullPolicy.ts               what `x = null` means per field (upload + draft migration)
+    │   ├── modifications.ts            copy of the workflow's table of modifications, its parser,
+    │   │                               and the facts its startup checks go by — see §13
+    │   └── legacyModifications.ts      brings a config or draft from before the modification
+    │                                   parameters up to date (upload + draft migration) — see §13
     ├── state/
     │   ├── formState.ts                StoreState type, default factory
     │   └── store.ts                    Zustand store + persist middleware
     ├── validation/
     │   ├── fieldSchemas.ts             Zod schemas per widget kind
-    │   ├── crossFieldRules.ts          32 hand-authored cross-field rules
+    │   ├── crossFieldRules.ts          44 hand-authored cross-field rules (12 of them in
+    │   │                               modificationRules.ts)
+    │   ├── modificationRules.ts        the workflow's startup checks on modifications — see §13
     │   ├── runValidation.ts            entry point: state → ValidationReport
     │   └── types.ts
     ├── emit/
@@ -98,8 +107,8 @@ npm run update-schema  # fetch latest schema from mriffle/nf-skyline-dia-ms@main
     │   ├── layout/                     AppShell (hosts Preview/Workflow/Metadata tabs + Wizard overlay),
     │   │                               SectionNav, FormPane
     │   ├── form/                       Section, Field, FieldShell, HelpPopover,
-    │   │                               AdvancedToggle, ValidationSummary
-    │   ├── widgets/                    12 widgets — see "Widget catalog" below
+    │   │                               AdvancedToggle, ValidationSummary, MigrationNotice
+    │   ├── widgets/                    13 widgets — see "Widget catalog" below
     │   ├── preview/                    PreviewPane (read-only view + in-place text editor),
     │   │                               GroovyHighlighter (+ highlightTokens helper),
     │   │                               CodeEditor (highlighted overlay editor),
@@ -125,6 +134,43 @@ npm run update-schema  # fetch latest schema from mriffle/nf-skyline-dia-ms@main
         └── spectraFormat.ts            shared file-extension classifier (raw / mzml / dzip)
                                         used by both computeWorkflowGraph and the wizard
 ```
+
+**Browser scripts** (`scripts/*.mjs`, Playwright). They need a Chromium, which
+is not in `node_modules`: in the umbrella directory it is under `tools/`
+(`tools/install.sh` installs it with the libraries and fonts it needs, and
+`source tools/env.sh` makes Playwright find it; see `tools/README.md`). Start
+`npm run dev`, then `node scripts/<name>.mjs --port 5173`.
+
+`scripts/modifications-check.mjs` checks the Modifications work of §13 in the
+browser: 46 checks that assert in code and print PASS / FAIL (the section and
+its picker, the preview after each edit, the validation errors and the click
+from an error to its field, loading files of v0.1.11, the fixed-modification
+question, an Osprey file, the migration of a saved draft, the wizard screen,
+Edit and Apply, layout at 1400 px and at 420 px). Screenshots go to
+`screenshots/modifications/`. With `--proof <folder>` it also loads files a
+released version wrote and gives two configs downloaded in the browser to a
+stub run of a copy of the workflow; the script's header says what the folder
+must hold, and without it those checks are skipped.
+
+`scripts/modifications-check-2.mjs` is a second, independent round over the
+same work (about 185 checks, nine minutes with its stub runs): the engines
+and library sources the first does not drive, every rule in the browser, the
+workflow's own `test-modifications-*.config` files loaded into the form and
+compared with what the workflow does with them, drafts of older versions and
+damaged ones, keyboard use, and layout at 768, 1024 and 1280 px. Same
+`--proof`; `--released-port <port>` compares with a dev server of the last
+release.
+
+`scripts/modifications-differential.mjs` tests the form's promise on
+configurations nobody picked by hand: a file the form lets out starts in the
+workflow, and a setting it refuses for a modification reason is one the
+workflow stops. A seeded generator (`--seed`, `--count`, `--full <p>` to
+sometimes tick every row the library source can do) builds each case through
+the UI, takes the downloaded file or the preview text, gives it to a stub
+run (`--proof`), and compares; for a completed run it also compares the
+workflow's "Modifications of this run" lines with the screen. It exits
+non-zero on a disagreement. On 2026-12-25: 120 cases (seeds 20261225 and
+30), no disagreement.
 
 `scripts/visual-check.mjs` (Playwright + chromium) seeds `localStorage` for eleven
 form-state scenarios and screenshots both tabs. Used for visual smoke-checks
@@ -171,9 +217,11 @@ the sticky stacking context (must portal to `document.body`).
   drift is caught loudly instead of silently.
 - **`defaultOverride` escape hatch** on `ParamMeta`: when the upstream
   `nextflow_schema.json` default disagrees with the workflow's actual
-  `nextflow.config` default (e.g. `carafe.cli_options` is `""` in the
-  schema but a long string in the runtime config), set
-  `defaultOverride: <real default>` on the metadata entry. Used for UI
+  `nextflow.config` default, or the builder ships another default on purpose
+  (`search_engine`, `qc_report.skip`, the two cache directories), set
+  `defaultOverride: <real default>` on the metadata entry. (`carafe.cli_options`
+  had one until 2026-12: the schema now holds its real default, which the
+  workflow checks against its config, so the copy here is gone.) Used for UI
   display only (placeholder + `Default: X` hint). Does NOT affect emit
   or validation by itself. Resolved by `getEffectiveDefault(meta)`.
 - **`alwaysEmit` on `ParamMeta`**: marks a parameter as "load-bearing —
@@ -190,6 +238,7 @@ the sticky stacking context (must portal to `document.body`).
   schema default, and pre-seed the value in `createDefaultState` if a
   cross-field validator must see the value from first render. Currently
   used by: `search_engine` (true), `qc_report.skip` (true),
+  `modifications.fixed` (true, with `emptyListIsValue`; see §13),
   `diann.search_params` / `diann.fasta_digest_params` (predicate on
   `searchEngineIs('diann','DiaNN')`), `encyclopedia.quant.params` /
   `encyclopedia.chromatogram.params` (predicate on
@@ -202,6 +251,14 @@ the sticky stacking context (must portal to `document.body`).
   `qc_report.report_format` (predicate on `qcReportNotSkipped`, paired
   with `defaultOverride: ['html']` — QC reports default to HTML only;
   see §5 for the matching cross-field rule).
+- **`emptyListIsValue` on `ParamMeta`**: an empty list is a value of its own
+  and is written. Only `modifications.fixed`: `[]` is "no fixed modification",
+  and left out it would silently become the workflow's default. Everywhere
+  else a field the user emptied is left out of the file (§4, §6).
+- **`HIDDEN_ENUM_VALUES`** (`paramMetadata.ts`): enum values the schema has
+  and the form does not offer. `EnumSelect` leaves them out, the field
+  validator rejects them, and an upload does not load them (issue
+  `unsupported-value`). Only `search_engine`: `osprey` / `Osprey` (§13).
 - **`surfaceHidden` opt-in on `ParamMeta`**: deliberate exception to the
   "hidden schema params don't appear in the UI" rule. Set on a ParamMeta
   whose `path` binds to a schema entry marked `hidden: true` (the coverage
@@ -247,12 +304,13 @@ StoreState = {
   showAdvanced: boolean,
   activeSection: SectionId | null,
   storeVersion: <CURRENT_STORE_VERSION>,
+  migrationNotes?: string[],     // what a draft migration changed (v12)
 }
 ```
 
 Actions: `setValue`, `clearValue`, `setMode`, `toggleAdvanced`,
 `setShowAdvanced`, `setActiveSection`, `reset`, `loadFromConfig`,
-`loadMetadata`, `clearMetadata`. Mode-change clearing logic
+`loadMetadata`, `clearMetadata`, `dismissMigrationNotes`. Mode-change clearing logic
 evaluates every `paramMeta.visibleWhen` against old vs. new state and clears
 paths that would become invisible.
 
@@ -281,6 +339,13 @@ paths that would become invisible.
   an "HTML only" stance. Pre-seeded so the `qc-report-format-required`
   cross-field rule (§5) sees a valid selection from first render.
 
+- `diann.site_scoring: true` — matches the workflow/schema default. Not
+  `alwaysEmit`. The seed exists because `BooleanToggle` draws a value that is
+  not `true` as off: without it the switch showed off beside "Default: on",
+  and turning it off took two clicks (found in the browser, 2026-12-24). A
+  boolean field whose default is `true` needs a seed for this reason;
+  `msconvert.do_simasspectra` and `encyclopedia.save_output`, both advanced,
+  have none and still show off.
 - `msconvert.do_demultiplex: true` — matches the workflow/schema default.
   Not `alwaysEmit`; the seed exists so the toggle shows the value the
   workflow would actually use, and so the `vendor-raw-demultiplex` rule
@@ -291,15 +356,22 @@ paths that would become invisible.
 
 If you change what's pre-seeded, bump `CURRENT_STORE_VERSION` so the
 `persist.migrate` step resets stale browser drafts to the new default.
-(Currently `11`; v10 pre-seeded `msconvert.do_demultiplex`; v9 changed
+(Currently `12`; v10 pre-seeded `msconvert.do_demultiplex`; v9 changed
 batch-map entries from `{name, path}` to `{name, paths[]}`; v8 added the
 persisted `metadata` table, see §12.)
 
-v11 is the one version with a real migration: a v10 draft is **kept**, and
+v11 and v12 are real migrations: a v10 or v11 draft is **kept**. v11:
 `dropStaleNulls` (`params/nullPolicy.ts`) removes the touched nulls that an
-upload used to store and no longer does (§9, Value coercion). Any older
-version still resets. Write a migration like it, instead of a reset, when a
-change makes some stored values invalid but leaves the shape alone.
+upload used to store and no longer does (§9, Value coercion). v12:
+`migrateLegacyModifications` (`params/legacyModifications.ts`) takes out what
+the workflow stops on since its modification parameters, the same function an
+upload uses (§13). It cannot show a dialog, so what it changed goes into
+`migrationNotes`, which `MigrationNotice` lists above the form until the user
+dismisses it (`reset` and `loadFromConfig` clear it). A kept draft is also
+given the seed that v12 added (`diann.site_scoring`), which a reset would
+have brought with it. Any older version still
+resets. Write a migration like these, instead of a reset, when a change makes
+some stored values invalid but leaves the shape alone.
 
 ### 4. Emit-only-touched invariant (DO NOT BREAK)
 
@@ -335,6 +407,12 @@ gate reads the fields' own `visibleWhen`; for `carafe.spectra_glob` /
 them in `affects` too, and is what `VIRTUAL_PARENT_BY_AFFECTED_PATH`
 returns). If a new parameter can switch a workflow branch on by merely being
 set, gate it the same way; do not rely on its field being hidden.
+
+**`modifications.fixed` is held back while a question is open.** It is
+`alwaysEmit`, but while an old configuration's question is unanswered
+(`FIXED_QUESTION_KEY` in `values` and the field not touched, §13) the line is
+left out, so that the preview's text does not answer for the user. The
+download is blocked meanwhile.
 
 Verbatim text in `state.preservedOuterText` (captured from a previously
 uploaded config — see §9) is appended after the closing `}` of
@@ -385,12 +463,15 @@ Two layers, both running on every state change:
 
 1. **Per-widget Zod schemas** (`fieldSchemas.ts`) — applied only to *visible*
    and *touched* fields. Type-shape correctness.
-2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 32 rules, each
+2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 44 rules, each
    with `id`, `severity: 'error' | 'warning'`, and a `check(state)` returning
    `null` or `{ message, fields }`. Rule IDs are stable and referenced by
    tests. Rules 20-26 are the metadata-membership rules (`metadata-*-valid`):
    they no-op unless a metadata table is loaded, then error if a selected
    value isn't a column / replicate / control-value present in it — see §12.
+   The twelve rules of `modificationRules.ts` (`modifications-*` and the three
+   `*-modification-options`) mirror the workflow's startup checks on
+   modifications — see §13.
 
 `batch-names-valid` mirrors `normalize_batch_map()` + `validate_batch_names()`
 in the workflow's `modules/utils.nf`: surrounding whitespace is **trimmed**
@@ -484,6 +565,11 @@ correctness boundary in the app. Order of operations:
 1. Filter to touched entries (plus any `alwaysEmit` paths).
 2. Normalize the `quant_spectra_dir` tagged union (`{kind: 'single'|'list'|'batch-map', ...}`)
    to its concrete shape.
+2a. Write the two modification lists in one form (`normalizeModificationList`:
+   table order, the residue letters of one modification in one entry,
+   `Phospho@STY`). A list with an entry outside the table is left as it is; a
+   value that is no list is left out, so `modifications.fixed = null`, which
+   the workflow refuses, cannot be written.
 2b. **Percent-encode URL field values** (`encodeUrl.ts`, applied in
    `collectEntries` after normalization). For URL-bearing fields only —
    every `file-or-url` widget plus the explicit `URL_BEARING_EXTRA_PATHS`
@@ -524,12 +610,14 @@ There is no longer any "scalars first" hoisting at the top of `params { }`
 — a `pdc { ... }` block now appears wherever the input-pdc section
 falls, even if other sections contain only scalars.
 
-Each namespace prefix (`pdc.`, `carafe.`, `encyclopedia.`, …) currently
-lives in exactly one section. If you add a parameter that breaks this
-invariant, the same namespace would render as two separate blocks (e.g.
-`pdc { ... }` twice in different sections). Groovy DSL accepts this but
-it's noisy — prefer assigning new params to the section that owns their
-namespace.
+Each namespace prefix (`pdc.`, `carafe.`, `encyclopedia.`, …) lives in
+exactly one section, with one exception: `diann.site_scoring` is in the
+Modifications section (§13), where it is written as one dotted line, while
+the other `diann.*` parameters are in the search section. If you add a
+parameter that breaks the invariant, the same namespace would render as two
+separate blocks (e.g. `pdc { ... }` twice in different sections). Groovy DSL
+accepts this but it's noisy — prefer assigning new params to the section
+that owns their namespace.
 
 Tested via **golden files** in `src/emit/__tests__/golden/*.config`. To add
 a scenario: create a new `.config` file, add a test that constructs the
@@ -710,6 +798,7 @@ Each widget is a memoized React component receiving `WidgetProps`:
 | `spectra-source`      | virtual — radio for single / list / batch-map     |
 | `metadata-single`     | `MetadataSingleSelect` — select when metadata loaded, else `TextInput` |
 | `metadata-multi`      | `MetadataMultiSelect` — checkbox group when loaded, else `StringListInput` |
+| `modification-list`   | `ModificationPicker` — checkboxes over the workflow's table (§13) |
 
 Virtual widgets have `virtual: true` and list real schema paths in `affects`
 so the coverage test sees them as accounted for.
@@ -721,6 +810,7 @@ the free-text widget (their pre-metadata behavior). They store the same
 value shapes as `text` / `string-list`, so emit and the round-trip are
 unaffected. `metadata-multi` is in the list-storing-widget set in
 `mapToState.ts` (alongside `string-list` / `multi-enum`). See §12.
+`modification-list` is in that set too.
 
 ### 9. Config upload (parse → state restoration)
 
@@ -896,7 +986,15 @@ If both PDC and general inputs are present, PDC wins and a
 
 **`use_carafe` inference**:
 - Explicit `use_carafe = true|false` in the file is authoritative.
-- Otherwise: any `carafe.*` path present → `true`.
+- Otherwise: any `carafe.*` path present → `true`. The three Carafe
+  modification parameters the workflow removed do not count: they are taken
+  aside before this (below).
+
+**Configurations from before the modification parameters** (§13): the three
+removed Carafe parameters are taken out of the entry stream before
+classification (they are in no schema and would be `unknown-param`), and
+after the Carafe inference `migrateLegacyModifications` rewrites the loaded
+state. Each change is a `legacy-modifications` issue with its sentence.
 
 **`carafe.source` inference**: if not explicit in the file, inferred
 from which carafe input field is set (`carafe.spectra_file` →
@@ -912,7 +1010,8 @@ that is unset or rejected (see Value coercion) is not loaded, so not touched.
 
 **`UploadReport` issue kinds**:
 - *Discarded* (red in the dialog): `unknown-param`, `ignored-param`,
-  `type-mismatch`, `enum-mismatch`.
+  `type-mismatch`, `enum-mismatch`, `unsupported-value` (a value in
+  `HIDDEN_ENUM_VALUES`: `search_engine = 'osprey'`).
 - *Preserved* (sky-blue info): `hidden-param-preserved` — loaded into
   state and re-emitted into the params { } "preserved" sub-block.
 - *Loaded with notes* (amber): `range-violation`,
@@ -920,7 +1019,9 @@ that is unset or rejected (see Value coercion) is not loaded, so not touched.
   `mode-ambiguity`, `carafe-source-mismatch`, `null-read-as-false`,
   `carafe-multiple-inputs` (the file sets more than one of the four Carafe
   inputs; the form selects one source and the emitter writes only that
-  input, §4, so the note names the ones that will not be written).
+  input, §4, so the note names the ones that will not be written),
+  `legacy-modifications` (something an older configuration had was taken out
+  or rewritten, §13).
 - Plus parse-time `duplicates` (amber), `preservedOuterBlocks` (info /
   sky-blue — covers both braced blocks AND directives like
   `includeConfig`), and `ignoredTopLevelAssignments` (amber) rendered
@@ -1050,7 +1151,7 @@ the form — there is no parallel "wizard state" to keep in sync.
   returns true; skipped screens drop out of the progress strip too.
 - `screens/*.tsx` — one file per screen (Mode, InputData,
   ConversionOnly, InputFormat, VendorRaw, SearchEngine, Fasta,
-  LibraryStrategy, CarafeInput, EmpiricalLibrary, Skyline,
+  LibraryStrategy, CarafeInput, EmpiricalLibrary, Modifications, Skyline,
   ReplicateMetadata, Reports, Panorama, Execution, Review).
 
 **Branching examples** (see `flow.ts` for the full set):
@@ -1072,6 +1173,10 @@ the form — there is no parallel "wizard state" to keep in sync.
   library entirely.
 - msconvert-only hides everything between Conversion-scope and
   Panorama.
+- The Modifications screen (the four fields of the form's section) comes
+  after the library screens, because what makes the library decides which
+  modifications can be chosen. It is shown for every engine, Cascadia
+  included.
 
 **Demultiplex routing.** `msconvert.do_demultiplex` is a single global
 setting that applies to every stream the workflow msconverts, and it
@@ -1282,6 +1387,168 @@ names). With no table loaded they're free text (unchanged). The
 wizard's QC/batch screens render these via `<Field>`, so the pickers light
 up there automatically — no wizard changes.
 
+### 13. Modifications (the workflow's PTM parameters, 2026-12)
+
+The workflow states modifications once, for every program: `modifications.fixed`,
+`modifications.variable`, `modifications.max_variable`, and `diann.site_scoring`.
+It writes the options of DIA-NN, Carafe and Skyline from them and stops at
+startup on anything it cannot honour. Its side is `modules/modifications.nf`,
+`docs/source/modifications.rst` and `PTM-PLAN.md` (section 4 is this work).
+
+**The form.** A "Modifications" section after "Spectral library", four
+common-tier fields, and a wizard screen with the same four (§10).
+`diann.site_scoring` is shown wherever the workflow's DIA-NN steps run
+(`workflowRunsDiann`: a DIA-NN search, or Carafe without a peptide-results
+file, whose training search is given the modifications by this setting
+whatever the engine). It is in this section, not with the other `diann.*` fields:
+the one namespace that lives in two sections (§6), by decision. It is written
+dotted, on its own line.
+
+**The table is a hand copy** (`params/modifications.ts`, `MODIFICATION_TABLE`)
+of `modification_table()` in the workflow, without Osprey's column. With it:
+the parser (`parseModificationEntries`: `Phospho@STY` is three rows, `GlyGly`
+is `GG`), the canonical way to write a list, and the facts the checks go by,
+each read **as the generated file will state it**: `searchEngineOf` (unset is
+the `diann` the file names), `librarySourceOf`
+(`modification_library_source()`), `modificationSupported`, `diannIsVersion2`
+(a tag without a version counts as DIA-NN 2).
+
+Carafe is the one place with two readings. `carafeOn` is the switch;
+`carafeInputWritten` is the emitter's Carafe gate (§4), what the file will
+hold. The rules and the picker go by the switch: with Carafe on and its input
+not yet filled in, they already read the run as Carafe's, so that no message
+or note names DIA-NN's predictor meanwhile. That is safe because such a form
+cannot be downloaded (`carafe-source-required`,
+`carafe-input-matches-source`): wherever a file can leave, the two agree, and
+a test holds that. `carafeInputWritten` is for reading a configuration that
+was loaded (did its old Carafe settings have an effect?). Nothing checks the copy against the workflow. To compare them, dump
+both tables and diff; that was done on 2026-12-24 (18 rows, identical).
+
+**The picker** (`ModificationPicker`, widget `modification-list`) is needed
+because the schema's pattern accepts entries the workflow refuses
+(`Acetyl@N-term`, an unknown name), so free text is not enough. One checkbox
+per row, grouped by modification. The fixed list offers `Carbamidomethyl@C`
+only (plus whatever else a loaded file had, so that it can be unticked). An
+entry the table lacks is shown as a red chip with a remove button and blocks
+the download. An entry is boxes or a chip, never both: one that is wrong in
+part (`Oxidation@MW`) is a chip as a whole and ticks nothing, or its box
+could not be unticked (the entry would be written back). Rows the library source of the current state cannot do are
+greyed out but stay tickable: the user may be about to change the library.
+So are the two that a `.blib` library cannot be searched with
+(`refusedWithBlib`), and the note under the picker then says so. The reason
+is the label's `title` and the checkbox's `aria-description`; the grey is
+`text-slate-500`, dark enough to read.
+An unset fixed list shows the default ticked without a value in the store.
+Each row is a name column and a column of boxes that wraps on its own, so a
+narrow window does not push a box under the name.
+
+**`modifications.fixed` is always written** (`alwaysEmit: true`), `[]`
+included (`emptyListIsValue`). Two reasons: `[]` left out would silently
+become carbamidomethyl C, and a file that always states it is what lets an
+old file be told from a new one (below). Never `null`: the workflow refuses
+it. An upload drops `= null` (§9, `reject`) and the emitter leaves out
+anything that is no list.
+
+**Rules** (`validation/modificationRules.ts`), each a startup check of
+`check_modifications()` or `check_modification_options_in_strings()`, all
+silent under `msconvert_only` like the workflow:
+
+| Rule | Refuses |
+| --- | --- |
+| `modifications-entries-known` | an entry that is not `<name>@<sites>` or not in the table |
+| `modifications-fixed-supported` | a fixed modification other than `Carbamidomethyl@C` |
+| `modifications-fixed-and-variable` | one entry in both lists (also against the default fixed list) |
+| `modifications-same-mass` | two modifications of one whole-number mass on one residue; the protein N-terminus shares every residue |
+| `modifications-blib-conversion` | `Trimethyl` or `Glu->pyro-Glu@N-term:E` with a `.blib` of the user's and a DIA-NN or EncyclopeDIA search |
+| `modifications-cascadia-fixed` | Cascadia without the default fixed modification |
+| `modifications-library-source` | a modification the program that makes the library cannot do (`Acetyl@Protein_N-term` with Carafe and EncyclopeDIA included) |
+| `modifications-diann-five` | more than five `--var-mod` options for a DIA-NN 1.x library prediction |
+| `diann-fasta-digest-modification-options` | a modification option in `diann.fasta_digest_params` (DIA-NN search, or Carafe makes the library) |
+| `diann-search-params-modification-options` | the same in `diann.search_params` (DIA-NN search), except `--mod`, which is allowed there |
+| `carafe-cli-modification-options` | `-fixMod`, `-varMod`, `-maxVar`, `-mode`, `-user_var_mods`, `-mod2mass` in `carafe.cli_options`, in the three spellings Carafe's parser takes |
+| `modifications-fixed-confirm` | downloading before an old configuration's question is answered (below) |
+
+Keep the messages short: the validation banner is sticky, and four long
+messages covered most of a window. Its list also scrolls inside 30% of the
+window's height, so that it cannot cover the field a click goes to (the form
+column is only 240 px wide at a 1024 px window). A message says what is refused and what
+to do; the workflow's longer explanation is in its docs. The banner and the
+question render their text through `OptionText`, which keeps an option name
+(`--unimod4`) from being broken at a hyphen; so do the help popovers.
+Monospace text has ligatures off (`index.css`): JetBrains Mono would draw the
+`->` of `Gln->pyro-Glu` as an arrow.
+
+`modifications.max_variable` outside 1 to 5 is the field's own check (the
+schema's bounds). Not mirrored, because they cannot be: the checks of a
+Skyline template of the user's, which the workflow makes in `SKYLINE_ADD_LIB`
+from the template's contents, after the search. The option lists and the
+table are copied from the workflow; keep them in sync.
+
+**Old configurations** (`params/legacyModifications.ts`). Every file of the
+builder up to v0.1.11 is stopped by the new workflow: it has `--unimod4` in
+`diann.fasta_digest_params` (DIA-NN searches) and `-fixMod 1` in
+`carafe.cli_options` (Carafe), both always written, and may set the three
+Carafe modification parameters the workflow removed. One function,
+`migrateLegacyModifications`, serves the upload (§9) and the draft migration
+(§3, v12):
+
+- The three Carafe parameters are removed. `include_phosphorylation = true`
+  becomes `Phospho@STY` and `include_oxidized_methionine = true` becomes
+  `Oxidation@M` in `modifications.variable`, and `-maxVar N` of
+  `max_mod_option` becomes `modifications.max_variable` (when it is not 1 and
+  a modification was asked for). Not carried over when the configuration set
+  no Carafe input (Carafe did not run, so they asked for nothing), or when it
+  has a `modifications.variable` of its own.
+- `--unimod4` and `-fixMod <value>` are removed from their strings. Other
+  refused options stay, for the rules to report.
+- **The one question.** A digest string that was set and has no `--unimod4`,
+  in a configuration that used it and does not state `modifications.fixed`,
+  probably meant samples that are not alkylated (so did `-fixMod` with
+  another value than 1). The function then sets `FIXED_QUESTION_KEY`
+  (`modifications.fixed_question`) in `values` to the reason. That key is not
+  a parameter: it is never touched, so never written. While it is set and
+  `modifications.fixed` is not touched (`fixedQuestionOpen`), the picker shows
+  the two answers as buttons in place of its checkbox,
+  `modifications-fixed-confirm` blocks the download, and the emitter leaves
+  the line out (§4). Edit then Apply in the preview keeps an open question
+  (`carryOpenFixedQuestion` in `PreviewPane`), because the text need not hold
+  what it was asked for; a `modifications.fixed` line typed there answers it.
+- The question is asked whatever the mode, `msconvert_only` included (the
+  other rules are silent there): while it is open the line is not written,
+  and the form says it always is.
+- Text applied from the preview's editor opens no question of its own
+  (`askAboutFixedModification: false` through `runLoadPipeline`): it began as
+  this version's text, so a `modifications.fixed` line that is gone was
+  deleted there and means the default.
+- Each change is one sentence: a `legacy-modifications` upload issue, or a
+  line of `migrationNotes` for a draft.
+
+**Osprey is hidden.** The schema has `search_engine = 'osprey'` and eleven
+`osprey.*` parameters. This version does not offer them (maintainer's
+decision, 2026-12-24; Osprey support is a later release of its own):
+`HIDDEN_ENUM_VALUES` for the engine, `IGNORED_PARAM_PATHS` for the
+parameters, and an upload discards both with a message. So the rules here
+have no Osprey column and `osprey.library_params` is not checked. When Osprey
+is added: its column of the table, `librarySourceOf`, the fourth option
+string, and the workflow graph.
+
+**The workflow graph does not change**: no step was added for modifications.
+
+**How it was checked against the workflow** (2026-12-24, workflow branch
+`ptm-params`, `9c83e7c`). Nothing does this automatically, so repeat it after
+a change to the rules or to the workflow's checks: write files with
+`emitConfig` for a set of states (a `tsx` script outside the repository is
+enough), record `runValidation` for each, and give each file to a stub run in
+a copy of the workflow (`git archive` into a scratch folder; `nextflow run
+<copy> -stub-run -c <file> -c <copy>/test-resources/ci.config`, with absolute
+paths to its `test-resources` inputs). A file the form calls valid must
+complete; a setting the form refuses must be stopped, for the same reason.
+That day: 22 valid files completed, 26 refused ones were stopped with the
+matching message, and four files written by v0.1.11 were stopped as they
+were and completed after a load and a write by this version. Two more were
+built and downloaded in a real browser (`scripts/modifications-check.mjs
+--proof`) and completed.
+
 ## Hard rules / invariants
 
 1. **Emit only touched paths.** Never auto-write defaults into state.
@@ -1330,6 +1597,11 @@ When the upstream workflow's schema changes:
 npm run update-schema     # fetches from upstream + runs regen
 npm test                  # coverage test will fail if new params unaccounted for
 ```
+
+`update-schema` reads the workflow's `main`. When the workflow work is on a
+branch that is not merged, copy its `nextflow_schema.json` to the repo root by
+hand and run `npm run regen-schema` (done so for the modification parameters,
+from branch `ptm-params`).
 
 When the coverage test fails: add the new param to `paramMetadata.ts`
 (with section, tier, help, widget, visibility predicates as needed) or
@@ -1469,12 +1741,19 @@ When you add an `alwaysEmit` field:
   the generated config as comments** by the emitter. Edits to
   `sections.ts` blurbs or to `paramMetadata.ts` label/help strings will
   invalidate every emit golden — regenerate them after any such change.
-- **Known upstream schema/config drift**: `nextflow_schema.json` declares
-  `carafe.cli_options.default = ""`, but the workflow's `nextflow.config`
-  defines a long real default. We work around it locally via
-  `defaultOverride` on the matching `ParamMeta` entry. If `update-schema`
-  ever pulls in a fixed upstream default, the override becomes redundant
-  but harmless — feel free to remove it. There's no automated detector.
+- **`carafe.cli_options` takes its default from the schema** since 2026-12
+  (the workflow put the real default there and tests that it matches its
+  config). The `defaultOverride` copy that stood in for it is gone; do not
+  bring one back, a copy here drifts.
+- **A modification rule must read the state as the file will state it**, not
+  as the form shows it: use the helpers of `params/modifications.ts`
+  (`searchEngineOf`, `carafeInputWritten`, `librarySourceOf`,
+  `variableModificationsOf`, ...). The workflow checks an option string only
+  when the run has its program, so a leftover in a hidden field must not
+  fire a rule (§13).
+- **The emitted comments name the refused options** (`--unimod4`, `-fixMod`
+  are in the help text of the option strings). A test that asserts a written
+  file is free of them must look at the settings, not at the whole text.
 - **Engine-predicate `alwaysEmit` asymmetry**: `diann.search_params`,
   `diann.fasta_digest_params`, `encyclopedia.{quant,chromatogram}.params`,
   `cascadia.use_gpu`, `cascadia.score_threshold` use a
@@ -1496,7 +1775,9 @@ When you add an `alwaysEmit` field:
   searched and then dropped by the default Skyline template), and every
   DIA-NN config made before that keeps the old string until the user edits
   the field or deletes the line. Say so in the release notes when such a
-  default changes. Regenerate the goldens that contain the default
+  default changes. The exception is 2026-12, when both always-written
+  strings lost an option the workflow now stops on: there the upload and the
+  draft migration take the option out (§13). Regenerate the goldens that contain the default
   (`REGEN_GOLDENS=1 npx vitest run src/emit/__tests__/emitConfig.test.ts`)
   and check the diff is that string only.
 - **Upload uses `FileReader`, not `File.text()`** in
@@ -1592,9 +1873,17 @@ When you add an `alwaysEmit` field:
 | Carafe emit gate                     | YES     | Every path behind the toggle, each source, restore on re-enable; other hidden fields still written |
 | Store migration v10 → v11            | YES     | Draft kept, stale nulls removed; older versions reset |
 | Fields under a preserved `profiles`  | YES     | Hidden and not validated (hooks pass `preservedOuterText`) |
+| Modification table, parser, run facts | YES    | Rows per program, every refused way to write an entry, library source per engine |
+| Modification rules                   | YES     | Firing + silent per rule, the gates (msconvert_only, unused strings), every refused option |
+| `modifications.fixed = []`           | YES     | Reaches the file, round-trips, never `null`; golden `general-diann-no-fixed` |
+| Old configs (upload) and drafts (v12) | YES    | Each conversion, the question, a v0.1.11 file loaded and written back |
+| Modification picker, notice, wizard screen | YES | Ticking, entries outside the table, the two answers, Osprey not offered |
+| Form rules against the real workflow | MANUAL  | Stub runs of generated files in a copy of the workflow — §13 |
+| Modifications in a real browser      | MANUAL  | `scripts/modifications-check.mjs` and `-2.mjs`, with assertions |
+| Form against workflow, random cases  | MANUAL  | `scripts/modifications-differential.mjs`, seeded, stub runs |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **729 tests across 33 files**. Run `npm test` before pushing.
+Current count: **857 tests across 37 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

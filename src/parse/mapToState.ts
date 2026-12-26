@@ -18,9 +18,14 @@
 //   - `x = null` on a form parameter follows params/nullPolicy.ts: not set
 //     where null is the default, false for a boolean that is on by default,
 //     dropped with an issue where the form would write something else.
+//   - A config made before the workflow's modification parameters is brought
+//     up to date by params/legacyModifications.ts: the three removed Carafe
+//     parameters and the two old options are taken out, with a note each.
 
 import {
   IGNORED_PARAM_PATHS,
+  isHiddenEnumValue,
+  HIDDEN_ENUM_VALUES,
   paramMetadata,
   paramMetadataByPath,
   type FormState,
@@ -28,6 +33,7 @@ import {
   type ParamMeta,
 } from '../params/paramMetadata';
 import { nullPolicy } from '../params/nullPolicy';
+import { migrateLegacyModifications, REMOVED_CARAFE_PARAMS } from '../params/legacyModifications';
 import { schemaDerived } from '../params/schemaDerived.generated';
 import type { SchemaDerivedEntry, SchemaShape } from '../params/schemaTypes';
 import type { ParsedEntry, ParsedValue, PreservedOuterBlock } from './types';
@@ -85,7 +91,13 @@ export type UploadIssue =
   | { kind: 'null-read-as-false'; path: string; line: number }
   // More than one of the four Carafe inputs is set. The workflow allows one;
   // the form selects `used` and does not write the others.
-  | { kind: 'carafe-multiple-inputs'; paths: readonly string[]; used: string };
+  | { kind: 'carafe-multiple-inputs'; paths: readonly string[]; used: string }
+  // A value the schema allows and this version of the builder does not offer
+  // (search_engine = 'osprey'). The line is not loaded.
+  | { kind: 'unsupported-value'; path: string; got: string; line: number }
+  // Something an older configuration had was taken out or rewritten for the
+  // workflow's modification parameters. `text` says what.
+  | { kind: 'legacy-modifications'; text: string };
 
 export interface UploadReport {
   readonly loadedCount: number;
@@ -223,6 +235,12 @@ function coerce(
     case 'enum': {
       // Allow null for "no-search" style fields where null means "off".
       if (rawValue === null) return { ok: true, value: null };
+      if (isHiddenEnumValue(path, rawValue)) {
+        return {
+          ok: false,
+          issue: { kind: 'unsupported-value', path, got: rawValue as string, line },
+        };
+      }
       if (typeof rawValue === 'string' && shape.values.includes(rawValue)) {
         return { ok: true, value: rawValue };
       }
@@ -231,7 +249,7 @@ function coerce(
         issue: {
           kind: 'enum-mismatch',
           path,
-          allowed: shape.values,
+          allowed: shape.values.filter((v) => !(HIDDEN_ENUM_VALUES[path]?.includes(v) ?? false)),
           got: rawValue,
           line,
         },
@@ -295,7 +313,8 @@ function coerceStringOrList(
   const wantsList =
     meta?.widget === 'string-list' ||
     meta?.widget === 'multi-enum' ||
-    meta?.widget === 'metadata-multi';
+    meta?.widget === 'metadata-multi' ||
+    meta?.widget === 'modification-list';
   if (typeof rawValue === 'string') {
     if (wantsList) {
       return {
@@ -487,14 +506,25 @@ function inferCarafe(
 // unknown — they feed the carafe inference instead.
 const UI_VIRTUAL_HINTS = new Set(['use_carafe', 'carafe.source']);
 
+export interface MapOptions {
+  // Whether a configuration that may have meant "no fixed modification" opens
+  // the question (params/legacyModifications.ts). Off for text applied from
+  // the preview's editor.
+  readonly askAboutFixedModification?: boolean;
+}
+
 export function mapToState(
   entries: readonly ParsedEntry[],
   preservedOuterBlocks: readonly PreservedOuterBlock[] = [],
+  options: MapOptions = {},
 ): MapResult {
-  const values: Record<string, unknown> = {};
-  const touched: Record<string, boolean> = {};
+  let values: Record<string, unknown> = {};
+  let touched: Record<string, boolean> = {};
   const issues: UploadIssue[] = [];
   let loadedCount = 0;
+  // The Carafe modification parameters the workflow removed, as the file
+  // sets them. They are in no schema; legacyModifications.ts deals with them.
+  const legacy: Record<string, unknown> = {};
 
   let explicitUseCarafe: boolean | undefined;
   let explicitCarafeSource: string | undefined;
@@ -533,6 +563,10 @@ export function mapToState(
     if (UI_VIRTUAL_HINTS.has(entry.path)) {
       // Defensive: above branches should have handled every member of
       // the set already.
+      continue;
+    }
+    if (REMOVED_CARAFE_PARAMS.includes(entry.path)) {
+      legacy[entry.path] = entry.value;
       continue;
     }
     const cls = classify(entry.path);
@@ -632,6 +666,19 @@ export function mapToState(
       issues.push({ kind: 'carafe-multiple-inputs', paths: setInputs, used });
     }
   }
+
+  // A configuration from before the modification parameters. After the
+  // Carafe inference, which says whether the old Carafe settings had an effect.
+  const migrated = migrateLegacyModifications(
+    modeInfo.mode,
+    values,
+    touched,
+    legacy,
+    options.askAboutFixedModification !== false,
+  );
+  values = migrated.values;
+  touched = migrated.touched;
+  for (const text of migrated.notes) issues.push({ kind: 'legacy-modifications', text });
 
   // Outer-block preservation. Concatenate verbatim slices in source
   // order with a single blank line between them; the emitter renders a

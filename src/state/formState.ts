@@ -5,6 +5,9 @@ export interface StoreState extends FormState {
   readonly showAdvanced: boolean;
   readonly activeSection: SectionId | null;
   readonly storeVersion: number;
+  // What the migration of a saved draft changed in it, a sentence each
+  // (see store.ts, v12). Shown above the form until dismissed.
+  readonly migrationNotes?: readonly string[];
 }
 
 // Bump when the default-state shape changes in a way that should reset
@@ -27,7 +30,12 @@ export interface StoreState extends FormState {
 //        workflow would actually use.
 //   v11: no change of shape. A v10 draft is kept and migrated: nulls that an
 //        upload no longer loads (params/nullPolicy.ts) are removed from it.
-export const CURRENT_STORE_VERSION = 11;
+//   v12: no change of shape. The workflow's modification parameters: a v11
+//        (or v10) draft is kept, and what the workflow now stops on is taken
+//        out of it (params/legacyModifications.ts): the three Carafe
+//        modification parameters, `--unimod4` and `-fixMod`. diann.site_scoring
+//        is pre-seeded to true; a kept draft is given the seed.
+export const CURRENT_STORE_VERSION = 12;
 
 export const createDefaultState = (): StoreState => ({
   mode: 'general',
@@ -55,6 +63,10 @@ export const createDefaultState = (): StoreState => ({
   // shows the value the workflow would actually use, and so the
   // vendor-raw-demultiplex rule fires on the untouched-but-effectively-on
   // case (which the workflow rejects).
+  //
+  // diann.site_scoring is pre-seeded to true, the workflow default, for the
+  // same reason: without the seed the switch is drawn off while the workflow
+  // uses on, and turning it off takes two clicks. Not emitted unless touched.
   values: {
     use_carafe: true,
     search_engine: 'diann',
@@ -63,6 +75,7 @@ export const createDefaultState = (): StoreState => ({
     'batch_report.skip': true,
     'skyline.group_proteins': true,
     'msconvert.do_demultiplex': true,
+    'diann.site_scoring': true,
   },
   touched: {},
   showAdvanced: false,

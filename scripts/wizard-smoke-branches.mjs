@@ -87,7 +87,9 @@ async function main() {
   await logScreens(page, 'B.Cascadia');
   await page.screenshot({ path: `${SCREENSHOTS_DIR}/B-cascadia-engine.png`, fullPage: true });
   await page.getByRole('button', { name: 'Next' }).click();
-  // Should land directly on Skyline (FASTA + Library + Empirical-lib skipped).
+  // Should land on Modifications (FASTA + Library + Empirical-lib skipped), then Skyline.
+  await page.waitForSelector('text=Maximum variable modifications per peptide');
+  await page.getByRole('button', { name: 'Next' }).click();
   await page.waitForSelector('text=Skyline document');
   await page.screenshot({ path: `${SCREENSHOTS_DIR}/B-cascadia-skyline.png`, fullPage: true });
 
