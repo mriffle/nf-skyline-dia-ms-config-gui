@@ -150,7 +150,10 @@ Edit and Apply, layout at 1400 px and at 420 px). Screenshots go to
 `screenshots/modifications/`. With `--proof <folder>` it also loads files a
 released version wrote and gives two configs downloaded in the browser to a
 stub run of a copy of the workflow; the script's header says what the folder
-must hold, and without it those checks are skipped.
+must hold, and without it those checks are skipped. In the umbrella directory
+that folder is kept in the test cache, `../nf-skyline-dia-ms-test/gui-proof/`:
+its `setup.sh` builds it from git and its `README.md` says how to use it. It
+is not in this repository.
 
 `scripts/modifications-check-2.mjs` is a second, independent round over the
 same work (187 checks, nine minutes with its stub runs): the engines
@@ -1570,7 +1573,9 @@ paths to its `test-resources` inputs). A file the form calls valid must
 complete; a setting the form refuses must be stopped, for the same reason.
 That day: 22 valid files completed, 26 refused ones were stopped with the
 matching message, and four files written by v0.1.11 were stopped as they
-were and completed after a load and a write by this version. Two more were
+were and completed after a load and a write by this version. The generator
+for those 56 files, the script that runs one and the results are kept in
+`../nf-skyline-dia-ms-test/gui-proof/` of the umbrella directory. Two more were
 built and downloaded in a real browser (`scripts/modifications-check.mjs
 --proof`) and completed.
 
