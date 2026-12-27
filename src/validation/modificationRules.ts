@@ -370,6 +370,35 @@ const ruleFixedConfirm: CrossFieldRule = {
   },
 };
 
+// A warning, not an error: nothing is refused. Site scoring is on by default
+// and the default DIA-NN image is 1.8.1, with which the workflow cannot use
+// it, so whoever picks a variable modification and changes nothing else is
+// here. The workflow says the same in a line at startup (for a DIA-NN
+// search); the form says it wherever the switch is shown, which includes the
+// DIA-NN search that makes Carafe's training data with another engine.
+const SITE_SCORING = 'diann.site_scoring';
+
+const ruleSiteScoringNeedsDiann2: CrossFieldRule = {
+  id: 'diann-site-scoring-needs-diann-2',
+  severity: 'warning',
+  check: (s) => {
+    if (!checked(s)) return null;
+    const shown = paramMetadataByPath[SITE_SCORING]?.visibleWhen?.(s) ?? true;
+    // Unset is on: that is the workflow's default.
+    if (!shown || s.values[SITE_SCORING] === false) return null;
+    if (variableModificationsOf(s).rows.length === 0) return null;
+    const image = diannImageOf(s);
+    if (diannIsVersion2(image)) return null;
+    return {
+      message:
+        `DIA-NN site scoring is on, but it needs a DIA-NN 2 image and this configuration uses DIA-NN ` +
+        `${diannVersionText(image)}. The modified peptides are searched all the same; where on a peptide a ` +
+        'modification sits is not scored.',
+      fields: [SITE_SCORING, 'images.diann'],
+    };
+  },
+};
+
 export const modificationRules: readonly CrossFieldRule[] = [
   ruleFixedConfirm,
   ruleEntriesKnown,
@@ -383,4 +412,5 @@ export const modificationRules: readonly CrossFieldRule[] = [
   ruleDigestOptions,
   ruleSearchOptions,
   ruleCarafeOptions,
+  ruleSiteScoringNeedsDiann2,
 ];

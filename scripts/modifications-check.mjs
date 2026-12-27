@@ -176,7 +176,11 @@ const boxLabel = (page, list, entry) =>
 const preview = (page) => page.locator('aside[aria-label="Config preview"]');
 const downloadButton = (page) => preview(page).getByRole('button', { name: 'Download', exact: true });
 const summary = (page) => page.locator('div.sticky.top-0.z-10');
-const issues = (page) => summary(page).locator('ul li button');
+// The errors of the banner (red). Its warnings (amber) do not block the
+// download and are counted apart: a variable modification on the default
+// DIA-NN 1.8.1 image always brings the site scoring warning with it.
+const issues = (page) => summary(page).locator('ul li button.text-red-700');
+const warnings = (page) => summary(page).locator('ul li button.text-amber-800');
 // The banner's issues as one line each ("Error: ..." / "Warning: ...").
 async function issueTexts(page) {
   return (await issues(page).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').replace(/^[!⚠] /, ''));

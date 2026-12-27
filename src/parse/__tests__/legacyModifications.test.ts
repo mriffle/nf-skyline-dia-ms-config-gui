@@ -293,7 +293,14 @@ params {
     };
     expect(notes(report.issues)).toHaveLength(3);
     expect(report.issues.filter((i) => i.kind === 'unknown-param')).toEqual([]);
-    expect(runValidation(state)).toMatchObject({ fieldErrors: {}, crossFieldIssues: [] });
+    // No error. The one thing said is the warning that goes with phospho on
+    // the default DIA-NN image, which does not block the download.
+    const validation = runValidation(state);
+    expect(validation.fieldErrors).toEqual({});
+    expect(validation.crossFieldIssues.map((i) => [i.ruleId, i.severity])).toEqual([
+      ['diann-site-scoring-needs-diann-2', 'warning'],
+    ]);
+    expect(validation.isDownloadable).toBe(true);
 
     const out = settings(emitConfig(state));
     expect(out).not.toMatch(/include_phosphorylation|include_oxidized_methionine|max_mod_option|--unimod4|-fixMod/);

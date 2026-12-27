@@ -75,7 +75,7 @@ branch, copy `nextflow_schema.json` across by hand and run `regen-schema`.
     │   └── store.ts                    Zustand store + persist middleware
     ├── validation/
     │   ├── fieldSchemas.ts             Zod schemas per widget kind
-    │   ├── crossFieldRules.ts          44 hand-authored cross-field rules (12 of them in
+    │   ├── crossFieldRules.ts          45 hand-authored cross-field rules (13 of them in
     │   │                               modificationRules.ts)
     │   ├── modificationRules.ts        the workflow's startup checks on modifications — see §13
     │   ├── runValidation.ts            entry point: state → ValidationReport
@@ -153,7 +153,7 @@ stub run of a copy of the workflow; the script's header says what the folder
 must hold, and without it those checks are skipped.
 
 `scripts/modifications-check-2.mjs` is a second, independent round over the
-same work (about 185 checks, nine minutes with its stub runs): the engines
+same work (187 checks, nine minutes with its stub runs): the engines
 and library sources the first does not drive, every rule in the browser, the
 workflow's own `test-modifications-*.config` files loaded into the form and
 compared with what the workflow does with them, drafts of older versions and
@@ -472,13 +472,14 @@ Two layers, both running on every state change:
 
 1. **Per-widget Zod schemas** (`fieldSchemas.ts`) — applied only to *visible*
    and *touched* fields. Type-shape correctness.
-2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 44 rules, each
+2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 45 rules, each
    with `id`, `severity: 'error' | 'warning'`, and a `check(state)` returning
    `null` or `{ message, fields }`. Rule IDs are stable and referenced by
    tests. Rules 20-26 are the metadata-membership rules (`metadata-*-valid`):
    they no-op unless a metadata table is loaded, then error if a selected
    value isn't a column / replicate / control-value present in it — see §12.
-   The twelve rules of `modificationRules.ts` (`modifications-*` and the three
+   The thirteen rules of `modificationRules.ts` (`modifications-*`, the site
+   scoring warning and the three
    `*-modification-options`) mirror the workflow's startup checks on
    modifications — see §13.
 
@@ -1480,6 +1481,18 @@ silent under `msconvert_only` like the workflow:
 | `carafe-cli-modification-options` | `-fixMod`, `-varMod`, `-maxVar`, `-mode`, `-user_var_mods`, `-mod2mass` in `carafe.cli_options`, in the three spellings Carafe's parser takes |
 | `modifications-fixed-confirm` | downloading before an old configuration's question is answered (below) |
 
+One more rule is a **warning** and refuses nothing:
+`diann-site-scoring-needs-diann-2`. Site scoring is on by default and the
+default DIA-NN image is 1.8.1, with which the workflow cannot use it, so
+whoever ticks a variable modification and changes nothing else gets it: the
+switch shown and on, a variable modification, and a 1.x image (a tag without
+a version counts as DIA-NN 2). It says that the modified peptides are
+searched all the same and that positions are not scored. The workflow prints
+the same in a line at startup, for a DIA-NN search; the form says it wherever
+the switch is shown, so also for Carafe's training search with another
+engine. The two modification browser scripts count the banner's errors
+(`issues`) apart from its warnings (`warnings`) for this reason.
+
 Keep the messages short: the validation banner is sticky, and four long
 messages covered most of a window. Its list also scrolls inside 30% of the
 window's height, so that it cannot cover the field a click goes to (the form
@@ -1896,7 +1909,7 @@ When you add an `alwaysEmit` field:
 | Form against workflow, random cases  | MANUAL  | `scripts/modifications-differential.mjs`, seeded, stub runs |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **864 tests across 37 files**. Run `npm test` before pushing.
+Current count: **869 tests across 37 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

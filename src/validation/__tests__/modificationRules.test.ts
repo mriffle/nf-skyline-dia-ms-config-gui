@@ -33,9 +33,11 @@ const CARAFE = { use_carafe: true, 'carafe.source': 'file', 'carafe.spectra_file
 const DIANN_2 = { 'images.diann': 'my/diann:2.3.0' };
 
 describe('the rule list', () => {
-  it('has unique ids, all errors', () => {
+  it('has unique ids; all are errors but the one warning', () => {
     expect(new Set(modificationRules.map((r) => r.id)).size).toBe(modificationRules.length);
-    expect(modificationRules.every((r) => r.severity === 'error')).toBe(true);
+    expect(modificationRules.filter((r) => r.severity !== 'error').map((r) => r.id)).toEqual([
+      'diann-site-scoring-needs-diann-2',
+    ]);
   });
 
   it('is silent for the defaults of every engine and library source', () => {
@@ -370,6 +372,60 @@ describe('Carafe: the rules go by the switch, the file by the input', () => {
     const written = makeState({ ...base, ...CARAFE });
     expect(carafeInputWritten(written)).toBe(true);
     expect(runValidation({ ...written, values: { ...written.values, 'qc_report.skip': true } }).isDownloadable).toBe(true);
+  });
+});
+
+describe('rule: diann-site-scoring-needs-diann-2 (a warning)', () => {
+  const id = 'diann-site-scoring-needs-diann-2';
+  const PHOSPHO = { 'modifications.variable': ['Phospho@STY'] };
+
+  it('fires for a variable modification with the default image and the switch left on', () => {
+    const r = check(id, { ...DIANN, ...PHOSPHO });
+    expect(r!.message).toContain('needs a DIA-NN 2 image');
+    expect(r!.message).toContain('DIA-NN 1.8.1');
+    expect(r!.fields).toEqual(['diann.site_scoring', 'images.diann']);
+    // Also with the switch seeded or set to on, and with a library of the user's.
+    expect(check(id, { ...DIANN, ...PHOSPHO, 'diann.site_scoring': true })).not.toBeNull();
+    expect(check(id, { ...DIANN_LIBRARY, ...PHOSPHO })).not.toBeNull();
+    expect(check(id, { ...DIANN, ...PHOSPHO, 'images.diann': 'my/diann:1.9.2' })).not.toBeNull();
+  });
+
+  it('does not block the download', () => {
+    const s = makeState({
+      ...DIANN,
+      ...PHOSPHO,
+      fasta: '/db.fasta',
+      quant_spectra_dir: { kind: 'single', path: '/data' },
+      'qc_report.skip': true,
+    });
+    const report = runValidation(s);
+    expect(report.crossFieldIssues.map((i) => [i.ruleId, i.severity])).toEqual([[id, 'warning']]);
+    expect(report.isDownloadable).toBe(true);
+  });
+
+  it('is silent with the switch off, with a DIA-NN 2 image or a tag without a version, and without a variable modification', () => {
+    expect(check(id, { ...DIANN, ...PHOSPHO, 'diann.site_scoring': false })).toBeNull();
+    expect(check(id, { ...DIANN, ...PHOSPHO, ...DIANN_2 })).toBeNull();
+    expect(check(id, { ...DIANN, ...PHOSPHO, 'images.diann': 'my/diann:latest' })).toBeNull();
+    expect(check(id, DIANN)).toBeNull();
+    expect(check(id, { ...DIANN, 'modifications.variable': [] })).toBeNull();
+  });
+
+  it('follows the switch: shown for the Carafe training search with another engine, not otherwise', () => {
+    expect(check(id, { search_engine: 'encyclopedia', ...CARAFE, ...PHOSPHO })).not.toBeNull();
+    expect(check(id, { search_engine: null, ...CARAFE, ...PHOSPHO })).not.toBeNull();
+    // Carafe is handed a search result: no DIA-NN step runs.
+    expect(
+      check(id, { search_engine: 'encyclopedia', ...CARAFE, ...PHOSPHO, 'carafe.peptide_results_file': '/r.tsv' }),
+    ).toBeNull();
+    expect(
+      check(id, { search_engine: 'encyclopedia', use_carafe: false, spectral_library: '/l.dlib', ...PHOSPHO }),
+    ).toBeNull();
+    expect(check(id, { search_engine: 'cascadia', 'modifications.variable': ['Oxidation@M'] })).toBeNull();
+  });
+
+  it('is silent under msconvert_only', () => {
+    expect(check(id, { ...DIANN, ...PHOSPHO, msconvert_only: true })).toBeNull();
   });
 });
 

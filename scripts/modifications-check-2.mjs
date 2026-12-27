@@ -226,7 +226,11 @@ const preview = (page) => page.locator('aside[aria-label="Config preview"]');
 const downloadButton = (page) => preview(page).getByRole('button', { name: 'Download', exact: true });
 const copyButton = (page) => preview(page).getByRole('button', { name: /^Cop(y|ied)/ });
 const summary = (page) => page.locator('div.sticky.top-0.z-10');
-const issues = (page) => summary(page).locator('ul li button');
+// The errors of the banner (red). Its warnings (amber) do not block the
+// download and are counted apart: a variable modification on the default
+// DIA-NN 1.8.1 image always brings the site scoring warning with it.
+const issues = (page) => summary(page).locator('ul li button.text-red-700');
+const warnings = (page) => summary(page).locator('ul li button.text-amber-800');
 async function issueTexts(page) {
   return (await issues(page).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').replace(/^[!⚠] /, ''));
 }
@@ -1112,6 +1116,56 @@ async function groupV() {
     });
     await closePage(page);
   }
+
+  // --- the site scoring warning ---------------------------------------------
+  page = await open();
+  await makeValid(page);
+  await check('V8', 'site scoring on the default DIA-NN 1.8.1 image: a variable modification brings an amber warning that does not block Download; the click reaches the switch; the switch off, a DIA-NN 2 image, or no variable modification clears it; it is there for Carafe with EncyclopeDIA and silent in conversion-only mode', async () => {
+    const warning = () => warnings(page).filter({ hasText: 'DIA-NN site scoring is on, but it needs a DIA-NN 2 image' });
+    await expect(warning()).toHaveCount(0);
+    await tick(page, VARIABLE, 'Phospho@S');
+    await expect(warning()).toHaveCount(1);
+    const text = (await warning().innerText()).replace(/\s+/g, ' ');
+    must(/DIA-NN 1\.8\.1/.test(text), `the warning does not name the version: ${text}`);
+    await expectIssueCount(page, 0);
+    await expect(downloadButton(page)).toBeEnabled();
+    await shot(page, 'v8-site-scoring-warning');
+    // The click goes to the switch.
+    await toTop(page);
+    await warning().click();
+    await expect
+      .poll(() => inViewport(page, field(page, 'diann.site_scoring')), { message: 'a click on the warning brings the switch into view', timeout: 5000 })
+      .toBe(true);
+    // Each way of clearing it.
+    await setSwitch(page, 'diann.site_scoring', false);
+    await expect(warning()).toHaveCount(0);
+    await setSwitch(page, 'diann.site_scoring', true);
+    await expect(warning()).toHaveCount(1);
+    await typeInto(page, 'images.diann', 'mylab/diann:2.3.0');
+    await expect(warning()).toHaveCount(0);
+    await typeInto(page, 'images.diann', 'mylab/diann:latest');
+    await expect(warning()).toHaveCount(0);
+    await typeInto(page, 'images.diann', 'quay.io/protio/diann:1.8.1');
+    await expect(warning()).toHaveCount(1);
+    await untick(page, VARIABLE, 'Phospho@S');
+    await expect(warning()).toHaveCount(0);
+    await tick(page, VARIABLE, 'Phospho@S');
+    await expect(warning()).toHaveCount(1);
+    // Carafe with EncyclopeDIA: the switch is shown (the training search), and so is the warning.
+    await engineSelect(page).selectOption('encyclopedia');
+    await expect(warning()).toHaveCount(0);
+    await carafeFile(page);
+    await expect(field(page, 'diann.site_scoring').getByRole('switch')).toHaveCount(1);
+    await expect(warning()).toHaveCount(1);
+    await expectIssueCount(page, 0);
+    await expect(downloadButton(page)).toBeEnabled();
+    // Conversion only: nothing is searched.
+    await setAdvanced(page, true);
+    await setSwitch(page, 'msconvert_only', true);
+    await expect(warning()).toHaveCount(0);
+    return text;
+  });
+  await closePage(page);
 }
 
 // ---------------------------------------------------------------------------
@@ -2432,8 +2486,12 @@ async function groupW() {
     await walkWizard(page, 'Review your config');
     await expectSettings(page, /variable = \['Phospho@STY'\]/, 'Phospho@STY on the Review screen');
     await expectSettings(page, /pdc_n_files = 2/, 'the Carafe sample on the Review screen');
-    const found = await reviewIssues(page).allInnerTexts();
-    must(found.length === 0, `issues on Review: ${found.map((t) => t.replace(/\s+/g, ' ')).join(' | ')}`);
+    // No error. The one warning is the one that goes with a variable
+    // modification on the default DIA-NN 1.8.1 image (PDC mode is DIA-NN).
+    const found = (await reviewIssues(page).allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+    const errors = found.filter((t) => !/Warning:/.test(t));
+    must(errors.length === 0, `errors on Review: ${errors.join(' | ')}`);
+    must(found.length === 1 && /DIA-NN site scoring is on, but it needs a DIA-NN 2 image/.test(found[0]), `expected the site scoring warning alone on Review, got: ${found.join(' | ') || 'nothing'}`);
     await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
     return `screens: ${titles.join(' > ')}`;
   });
