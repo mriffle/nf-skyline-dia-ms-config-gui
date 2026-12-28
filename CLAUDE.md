@@ -1757,9 +1757,25 @@ reports it does not publish.
 
 **The option lists are a hand copy** (`params/ospreyOptions.ts`) of the eight
 lists in `check_osprey_params()` and `check_osprey_option_syntax()`, for
-Osprey 26.1.1.348, with a port of the two functions that read an option
+Osprey 26.1.2.361, with a port of the two functions that read an option
 string (`tokenizeOptions` splits as Groovy's `tokenize()` does: a no-break
 space is no separator). A new Osprey image means new options on both sides.
+
+The workflow moved from Osprey 26.1.1.348 to 26.1.2.361 on 2026-12-28, and
+the copy with it. That version has four more options. `--check-for-updates`,
+`--update` and `--update-notice` make Osprey look for a newer version of
+itself and exit: they are in `OSPREY_IO_AND_STEPS`, refused in all three
+strings. `--decoy-method` (how Osprey makes a decoy) is in no list on
+either side, so `osprey-option-syntax` calls it an option that cannot be
+set there, as the workflow does; where it may go is an open design
+question, in the planned enhancements at the end of the workflow's audit
+file. The vendored schema has the new image tags. Checked the same day
+against the workflow's tree as committed in `808dd20` (branch `osprey`): the eight lists identical and 900
+option strings read the same (`compare-osprey-options.sh`), the stub runs
+of `gui-proof/` with three cases added for the new options
+(`no-osprey-search-update-notice`, `no-osprey-library-check-for-updates`,
+`no-osprey-search-decoy-method`), and the two Osprey browser scripts; the
+records are in `gui-proof/records/`, with `osprey-361` in their names.
 
 **Not mirrored**: Bruker files found when the workflow lists a directory (the
 wizard disables Osprey for `.d.zip`; the form has no rule, as for EncyclopeDIA

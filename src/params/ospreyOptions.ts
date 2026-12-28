@@ -3,7 +3,7 @@
 // in check_osprey_params() and of check_osprey_option_syntax() and
 // osprey_option_tokens() in the workflow's main.nf: nothing checks one
 // against the other, so a change there is a change here. The lists are those
-// of Osprey 26.1.1.348; a newer Osprey image means new options in both places.
+// of Osprey 26.1.2.361; a newer Osprey image means new options in both places.
 // See CLAUDE.md §14 for how the copy is compared with the workflow.
 
 // Search options that have a parameter of their own, and the field.
@@ -28,6 +28,8 @@ export const OSPREY_IO_AND_STEPS: readonly string[] = [
   '--training-export', '--training-export-xics', '--training-search', '--decoy-pairing-manifest', '--culture',
   '--export-library', '--log-file', '--precursors', '--training-input',
   '--training-input-list', '--device', '--torch-runtimes', '--install-cuda-runtime', '-h', '--help', '-v', '--version',
+  // Osprey 26.1.2.361: the three make Osprey look for a newer version of itself and exit.
+  '--check-for-updates', '--update', '--update-notice',
 ];
 
 // Options of library prediction: osprey.library_params.
