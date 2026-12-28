@@ -61,6 +61,9 @@ export interface WizardScreen {
   readonly title: string;
   // Short label for the progress strip.
   readonly shortLabel: string;
+  // Another title and short label for some states: with Osprey the Carafe
+  // input screen asks for training files. visibleWizardScreens applies it.
+  readonly textWhen?: (state: FormState) => { readonly title: string; readonly shortLabel: string } | null;
   // Whether this screen is part of the active flow given the user's state.
   readonly shouldShow: (state: FormState) => boolean;
   // Whether the user can advance from this screen given the current state.
@@ -85,6 +88,12 @@ function readSearchEngine(state: FormState): string | null {
 }
 
 const isCascadia = (s: FormState): boolean => readSearchEngine(s) === 'cascadia';
+const isOsprey = (s: FormState): boolean => readSearchEngine(s) === 'osprey';
+
+const hasEmpiricalSpectra = (s: FormState): boolean => {
+  const v = s.values['chromatogram_library_spectra_dir'];
+  return (typeof v === 'string' && v !== '') || (Array.isArray(v) && v.length > 0);
+};
 
 const isRawFormat = (s: FormState): boolean =>
   s.values['quant_input_format'] === 'raw';
@@ -160,6 +169,9 @@ export const wizardScreens: readonly WizardScreen[] = [
     id: 'carafe-input',
     title: 'Carafe input',
     shortLabel: 'Carafe input',
+    // With Osprey the same switch and fields name the files it tunes its own
+    // prediction on; the Carafe step does not run.
+    textWhen: (s) => (isOsprey(s) ? { title: 'Training files', shortLabel: 'Training files' } : null),
     shouldShow: (s) => !isMsconvertOnly(s) && !isCascadia(s) && isCarafeEnabled(s),
     canAdvance: carafeInputCanAdvance,
     Component: CarafeInputScreen,
@@ -168,10 +180,14 @@ export const wizardScreens: readonly WizardScreen[] = [
     id: 'empirical-library',
     title: 'Empirical library',
     shortLabel: 'Empirical lib',
-    // Cascadia ignores empirical-library spectra; PDC mode doesn't expose
+    // Cascadia ignores empirical-library spectra and Osprey has no such
+    // search (the workflow stops when they are set); PDC mode doesn't expose
     // narrow inputs in the form today.
+    // With Osprey the screen stays while a value is set there (chosen for
+    // another engine earlier in the walk): the form refuses it, and this is
+    // the wizard's only place to take it back.
     shouldShow: (s) =>
-      !isMsconvertOnly(s) && !isCascadia(s) && isGeneral(s),
+      !isMsconvertOnly(s) && !isCascadia(s) && isGeneral(s) && (!isOsprey(s) || hasEmpiricalSpectra(s)),
     Component: EmpiricalLibraryScreen,
   },
   {
@@ -231,7 +247,12 @@ export const wizardScreens: readonly WizardScreen[] = [
 
 // Excludes review from "configuration screens"; review is terminal.
 export const visibleWizardScreens = (state: FormState): readonly WizardScreen[] =>
-  wizardScreens.filter((s) => s.shouldShow(state));
+  wizardScreens
+    .filter((s) => s.shouldShow(state))
+    .map((s) => {
+      const text = s.textWhen ? s.textWhen(state) : null;
+      return text ? { ...s, ...text } : s;
+    });
 
 // Convenience predicates exported so screens can match the flow's logic.
 export const wizardPredicates = {
@@ -241,6 +262,7 @@ export const wizardPredicates = {
   isCarafeEnabled,
   isSkylineSkipped,
   isCascadia,
+  isOsprey,
   isRawFormat,
   readSearchEngine,
 };

@@ -128,10 +128,10 @@ async function main() {
   await page.getByRole('button', { name: 'Next' }).click();
   // Vendor RAW — pick Direct.
   await page.waitForSelector('text=Vendor RAW handling');
-  await page.getByRole('radio', { name: /Feed RAW directly to DIA-NN/ }).click();
+  await page.getByRole('radio', { name: /Feed RAW directly/ }).click();
   await page.screenshot({ path: `${SCREENSHOTS_DIR}/D-vendor-raw-direct.png`, fullPage: true });
   await page.getByRole('button', { name: 'Next' }).click();
-  // Engine — DIA-NN locked.
+  // Engine — DIA-NN or Osprey (vendor RAW read directly); DIA-NN is selected.
   await page.getByRole('button', { name: 'Next' }).click();
   // FASTA.
   await page.locator('input[type="text"]').first().fill('/db/human.fasta');

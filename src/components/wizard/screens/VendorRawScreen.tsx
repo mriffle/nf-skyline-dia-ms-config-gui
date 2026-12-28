@@ -21,7 +21,7 @@ export function VendorRawScreen() {
     <div className="space-y-4">
       <p className="text-sm text-slate-600">
         Your Thermo .raw files can either be converted to mzML by msconvert,
-        or fed directly to DIA-NN (which reads RAW natively).
+        or fed directly to DIA-NN or Osprey (which read RAW natively).
       </p>
       <WizardRadioCards<Choice>
         ariaLabel="Vendor RAW handling"
@@ -37,9 +37,9 @@ export function VendorRawScreen() {
           },
           {
             value: 'direct',
-            label: 'Feed RAW directly to DIA-NN',
+            label: 'Feed RAW directly to the search engine',
             description:
-              'Skip msconvert. Only DIA-NN supports this — the search engine will be locked to DIA-NN on the next screen. Not an option if your DIA windows overlap: demultiplexing them requires msconvert.',
+              'Skip msconvert. Only DIA-NN and Osprey support this — the other search engines will be unavailable on the next screen. Not an option if your DIA windows overlap: demultiplexing them requires msconvert.',
           },
         ]}
       />
@@ -70,8 +70,8 @@ export function VendorRawScreen() {
                   <span className="font-medium">
                     Demultiplexing requires msconvert.
                   </span>{' '}
-                  DIA-NN and Skyline read the .raw files directly and cannot
-                  demultiplex overlapping windows. Turn this off, or go back and
+                  The search engine and Skyline read the .raw files directly,
+                  and overlapping windows are not demultiplexed. Turn this off, or go back and
                   choose &ldquo;Convert RAW to mzML first&rdquo;.
                 </>
               ) : (

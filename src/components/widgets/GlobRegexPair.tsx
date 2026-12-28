@@ -15,15 +15,22 @@ function GlobRegexPairImpl({ meta, disabled, error, inputId }: WidgetProps) {
   const setValue = useStore((s) => s.setValue);
   const clearValue = useStore((s) => s.clearValue);
 
-  const initialMode: Mode =
-    typeof regexValue === 'string' && regexValue.length > 0 ? 'regex' : 'glob';
-  const [mode, setMode] = useState<Mode>(initialMode);
+  const globStr = typeof globValue === 'string' ? globValue : '';
+  const regexStr = typeof regexValue === 'string' ? regexValue : '';
+
+  // The radio that was clicked last. It decides only while both boxes are
+  // empty: a value in the store wins, so that the radios follow a config
+  // that is loaded (or applied from the preview) while the field is on the
+  // page. With both set, which the form refuses, the regex is shown as
+  // chosen; picking "Use glob" then clears it.
+  const [picked, setPicked] = useState<Mode>(regexStr !== '' ? 'regex' : 'glob');
+  const mode: Mode = regexStr !== '' ? 'regex' : globStr !== '' ? 'glob' : picked;
 
   const radioName = useId();
 
   const handleModeChange = (next: Mode): void => {
     if (next === mode) return;
-    setMode(next);
+    setPicked(next);
     // Clear the inactive path so the cross-field rule does not fire.
     if (next === 'glob' && regexPath) {
       clearValue(regexPath);
@@ -40,9 +47,6 @@ function GlobRegexPairImpl({ meta, disabled, error, inputId }: WidgetProps) {
     if (!regexPath) return;
     setValue(regexPath, raw);
   };
-
-  const globStr = typeof globValue === 'string' ? globValue : '';
-  const regexStr = typeof regexValue === 'string' ? regexValue : '';
 
   const radioBase =
     'inline-flex items-center gap-2 cursor-pointer text-sm text-slate-700';

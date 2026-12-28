@@ -1385,8 +1385,8 @@ describe('rule: pdc-gene-data-requires-group-by-gene', () => {
 });
 
 describe('crossFieldRules list', () => {
-  it('contains exactly 45 rules', () => {
-    expect(crossFieldRules.length).toBe(45);
+  it('contains exactly 60 rules', () => {
+    expect(crossFieldRules.length).toBe(60);
   });
 
   it('has unique rule IDs', () => {

@@ -47,7 +47,8 @@ function option(name) {
   return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : null;
 }
 const PORT = Number(option('--port') ?? 5173);
-const PROOF = option('--proof');
+// Made absolute: its paths are typed into the form, and a stub run starts in a folder of its own.
+const PROOF = option('--proof') === null ? null : resolve(option('--proof'));
 const RUN_STUB = !process.argv.includes('--no-stub');
 const URL = `http://localhost:${PORT}/nf-skyline-dia-ms-config-gui/`;
 const STORAGE_KEY = 'nf-skyline-dia-ms.config-builder.v1';
@@ -416,9 +417,9 @@ async function groupA() {
     return text.split('\n').find((l) => l.includes('modifications')).trim();
   });
 
-  await check('A4', 'the Search engine select offers exactly diann, encyclopedia, cascadia', async () => {
+  await check('A4', 'the Search engine select offers exactly diann, encyclopedia, cascadia, osprey', async () => {
     const options = await field(page, 'search_engine').locator('select option').evaluateAll((els) => els.map((e) => e.value));
-    must(JSON.stringify(options) === JSON.stringify(['diann', 'encyclopedia', 'cascadia']), `options: ${JSON.stringify(options)}`);
+    must(JSON.stringify(options) === JSON.stringify(['diann', 'encyclopedia', 'cascadia', 'osprey']), `options: ${JSON.stringify(options)}`);
     return `options: ${options.join(', ')}`;
   });
 
@@ -781,19 +782,20 @@ async function groupD(tmp) {
   );
   {
     const page = await openPage();
-    await check('D16', "search_engine = 'osprey' and osprey.resolution = 'hram': Osprey is not supported by this version, both lines discarded", async () => {
+    // Until 2026-12-27 this version did not offer Osprey and discarded both
+    // lines. It loads them now (CLAUDE.md §14); scripts/osprey-check.mjs has
+    // the checks of Osprey itself.
+    await check('D16', "search_engine = 'osprey' and osprey.resolution = 'hram': both lines are loaded, nothing is discarded", async () => {
       const dialog = await loadFile(page, osprey);
-      const discarded = await group(dialog, 'discarded').locator('ul li').allInnerTexts();
+      const text = await dialog.innerText();
       await shot(page, '16-dialog-osprey');
-      must(discarded.length === 2, `${discarded.length} discarded: ${JSON.stringify(discarded)}`);
-      const engineLine = discarded.find((l) => l.includes('search_engine'));
-      const paramLine = discarded.find((l) => l.includes('osprey.resolution'));
-      must(engineLine && /Osprey is not supported by this version/.test(engineLine), `search_engine line: ${engineLine}`);
-      must(paramLine !== undefined, `no line for osprey.resolution: ${JSON.stringify(discarded)}`);
+      must(!/discarded/i.test(text), `the dialog speaks of discarded lines: ${text.slice(0, 300)}`);
+      must(!/not supported by this version/.test(text), `the dialog says Osprey is not supported: ${text.slice(0, 300)}`);
       await confirmLoad(page);
-      await expect(field(page, 'search_engine').locator('select')).toHaveValue('diann');
-      await expectNoSettings(page, /osprey/i, 'no osprey setting after the load');
-      return discarded.map((l) => l.slice(0, 150)).join(' || ');
+      await expect(field(page, 'search_engine').locator('select')).toHaveValue('osprey');
+      await expectSettings(page, /search_engine = 'osprey'/, 'the engine line after the load');
+      await expectSettings(page, /osprey\.resolution = 'hram'/, 'the resolution line after the load');
+      return 'search_engine = osprey and osprey.resolution = hram are in the form and in the preview';
     });
     await closePage(page);
   }

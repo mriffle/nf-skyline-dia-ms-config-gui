@@ -210,10 +210,10 @@ describe('the other fields of the Modifications section', () => {
 });
 
 describe('the search engine select', () => {
-  it('does not offer Osprey, which the schema lists', () => {
+  it('offers the four engines of the schema, each once', () => {
     render(<Field path="search_engine" />);
     const options = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['diann', 'encyclopedia', 'cascadia']);
+    expect(options).toEqual(['diann', 'encyclopedia', 'cascadia', 'osprey']);
   });
 });
 

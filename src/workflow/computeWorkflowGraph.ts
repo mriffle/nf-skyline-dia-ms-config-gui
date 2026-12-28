@@ -64,10 +64,11 @@ function summarizeQuantSpectra(value: unknown): FileSlot {
     return { filled: true, label: `${paths.length} paths` };
   }
   if (v.kind === 'batch-map' && Array.isArray(v.entries)) {
-    const valid = v.entries.filter((e): e is { name: string; path: string } => {
+    // A batch has a name and one or more paths ({ name, paths }).
+    const valid = v.entries.filter((e) => {
       if (e === null || typeof e !== 'object') return false;
-      const r = e as { name?: unknown; path?: unknown };
-      return isNonEmptyString(r.name) && isNonEmptyString(r.path);
+      const r = e as { name?: unknown; paths?: unknown };
+      return isNonEmptyString(r.name) && Array.isArray(r.paths) && r.paths.some(isNonEmptyString);
     });
     if (valid.length === 0) return { filled: false, label: '?' };
     return { filled: true, label: `${valid.length} batch${valid.length === 1 ? '' : 'es'}` };
@@ -175,7 +176,7 @@ function detectLibraryExt(value: unknown): LibraryExt {
 // Engine + flag predicates
 // ---------------------------------------------------------------------------
 
-type SearchEngine = 'diann' | 'encyclopedia' | 'cascadia' | null;
+type SearchEngine = 'diann' | 'encyclopedia' | 'cascadia' | 'osprey' | null;
 
 function readSearchEngine(state: FormState): SearchEngine {
   const v = state.values['search_engine'];
@@ -185,6 +186,7 @@ function readSearchEngine(state: FormState): SearchEngine {
   if (lower === 'diann') return 'diann';
   if (lower === 'encyclopedia') return 'encyclopedia';
   if (lower === 'cascadia') return 'cascadia';
+  if (lower === 'osprey') return 'osprey';
   return 'diann';
 }
 
@@ -243,17 +245,17 @@ function streamNeedsMsconvert(
   if (isCarafeStream) return true;
   // The workflow skips msconvert whenever use_vendor_raw is set, without
   // looking at the engine. Vendor RAW with EncyclopeDIA or Cascadia is
-  // rejected at startup (the vendor-raw-engine rule), so only DIA-NN and
-  // no-search get this far.
+  // rejected at startup (the vendor-raw-engine rule), so only DIA-NN, Osprey
+  // and no-search get this far.
   return !useVendorRaw;
 }
 
 function streamNeedsUnzip(facts: SpectraTypeFacts, engine: SearchEngine): boolean {
   if (facts.empty) return false;
-  // EncyclopeDIA and Cascadia reject .d.zip outright at validation; if such
-  // files are present with those engines the workflow errors. We still render
-  // the unzip node when DIA-NN or no-search is active.
-  if (engine === 'encyclopedia' || engine === 'cascadia') return false;
+  // EncyclopeDIA, Cascadia and Osprey reject .d.zip outright at validation; if
+  // such files are present with those engines the workflow errors. We still
+  // render the unzip node when DIA-NN or no-search is active.
+  if (engine === 'encyclopedia' || engine === 'cascadia' || engine === 'osprey') return false;
   return facts.hasDzip; // uncertain doesn't trigger; .d.zip is conspicuous
 }
 
@@ -261,7 +263,11 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
   const g: MutableGraph = { nodes: [], edges: [] };
   const engine = readSearchEngine(state);
   const msconvertOnly = isMsconvertOnly(state);
-  const carafe = isCarafeEnabled(state);
+  // The switch "Generate a library with Carafe". With Osprey it names the
+  // files Osprey tunes its own prediction models on, and the Carafe step does
+  // not run: `carafe` is "the Carafe step runs" from here on.
+  const carafeSwitch = isCarafeEnabled(state);
+  const carafe = carafeSwitch && engine !== 'osprey';
   const useVendorRaw = isUseVendorRaw(state);
   const skylineSkip = isSkylineSkipped(state);
   const qcSkip = isQcSkipped(state);
@@ -322,6 +328,11 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
   const librarySlot = summarizeStringPath(state.values['spectral_library']);
   const libraryRelevant = !msconvertOnly && engine !== 'cascadia' && !carafe;
   const libraryRequired = engine === 'encyclopedia' || engine === null;
+  // Osprey tunes its prediction on the training files: the switch is on, and
+  // no library is given (with one nothing is predicted, and the form refuses
+  // the two together).
+  const ospreyTraining =
+    engine === 'osprey' && carafeSwitch && !librarySlot.filled && !msconvertOnly;
   if (libraryRelevant && (librarySlot.filled || libraryRequired)) {
     addNode(g, {
       id: 'input.library',
@@ -375,7 +386,7 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     });
   }
 
-  if (carafe && !msconvertOnly) {
+  if ((carafe || ospreyTraining) && !msconvertOnly) {
     const source = state.values['carafe.source'];
     let slot: FileSlot = { filled: false, label: '?' };
     // Prefer the specific source-value field when source is set; fall back
@@ -400,7 +411,7 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
       id: 'input.carafe-spectra',
       kind: 'input-file',
       label: slot.filled ? slot.label : '?',
-      sublabel: 'Carafe input',
+      sublabel: ospreyTraining ? 'Training files' : 'Carafe input',
       status: slot.filled ? 'active' : 'required-missing',
       stage: 0,
       formPath,
@@ -440,8 +451,12 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     narrowRelevant && narrowSet && streamNeedsMsconvert(narrowFacts, useVendorRaw, false);
   const narrowNeedsUnzip =
     narrowRelevant && narrowSet && streamNeedsUnzip(narrowFacts, engine);
+  // Osprey reads a .raw training file itself with use_vendor_raw, as it does
+  // the files to be quantified; Carafe always needs mzML. Osprey takes no
+  // Bruker data, so its training files are never unzipped.
   const carafeNeedsMsconvert =
-    carafe && !msconvertOnly && streamNeedsMsconvert(carafeFacts, useVendorRaw, true);
+    (carafe && !msconvertOnly && streamNeedsMsconvert(carafeFacts, useVendorRaw, true)) ||
+    (ospreyTraining && streamNeedsMsconvert(carafeFacts, useVendorRaw, false));
   const carafeNeedsUnzip = carafe && !msconvertOnly && carafeFacts.hasDzip;
 
   const anyNeedsMsconvert = wideNeedsMsconvert || narrowNeedsMsconvert || carafeNeedsMsconvert;
@@ -514,7 +529,7 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     addNode(g, {
       id: 'output.carafe-prepared',
       kind: 'output-file',
-      label: 'Prepared Carafe',
+      label: ospreyTraining ? 'Prepared training' : 'Prepared Carafe',
       sublabel: '.mzML',
       status: 'active',
       stage: 2,
@@ -538,7 +553,7 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
       : null;
   const carafeSpectraSource = carafePreparedExists
     ? 'output.carafe-prepared'
-    : carafe
+    : carafe || ospreyTraining
       ? 'input.carafe-spectra'
       : null;
 
@@ -639,8 +654,69 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     });
     addEdge(g, 'process.diann-build-lib', 'output.predicted-library');
     libraryForSearch = 'output.predicted-library';
+  } else if (engine === 'osprey' && !librarySlot.filled) {
+    // Osprey predicts a library from the FASTA when none is supplied
+    // (OSPREY_PREDICT_LIBRARY). With training files it first predicts a
+    // library to search them with and tunes its models on what it finds
+    // there (OSPREY_PREDICT_TRAINING_LIBRARY, OSPREY_TUNE_MODEL), then
+    // predicts with the tuned models. The Carafe step does not run.
+    if (ospreyTraining) {
+      addNode(g, {
+        id: 'process.osprey-training-library',
+        kind: 'process',
+        label: 'Predict training library',
+        sublabel: 'Osprey',
+        status: 'active',
+        stage: 3,
+      });
+      addEdge(g, 'input.fasta', 'process.osprey-training-library');
+
+      addNode(g, {
+        id: 'process.osprey-tune',
+        kind: 'process',
+        label: 'Tune prediction models',
+        sublabel: 'Osprey',
+        status: 'active',
+        stage: 3.3,
+      });
+      addEdge(g, 'process.osprey-training-library', 'process.osprey-tune');
+      if (carafeSpectraSource) addEdge(g, carafeSpectraSource, 'process.osprey-tune');
+
+      addNode(g, {
+        id: 'output.osprey-model',
+        kind: 'output-file',
+        label: 'Tuned models',
+        sublabel: 'osprey.model.zip',
+        status: 'active',
+        stage: 3.6,
+      });
+      addEdge(g, 'process.osprey-tune', 'output.osprey-model');
+    }
+
+    addNode(g, {
+      id: 'process.osprey-predict',
+      kind: 'process',
+      label: 'Predict library',
+      sublabel: 'Osprey',
+      status: 'active',
+      stage: ospreyTraining ? 3.8 : 3,
+    });
+    addEdge(g, 'input.fasta', 'process.osprey-predict');
+    if (ospreyTraining) addEdge(g, 'output.osprey-model', 'process.osprey-predict');
+
+    addNode(g, {
+      id: 'output.predicted-library',
+      kind: 'output-file',
+      label: 'Predicted library',
+      sublabel: '.blib',
+      status: 'active',
+      stage: 4,
+    });
+    addEdge(g, 'process.osprey-predict', 'output.predicted-library');
+    libraryForSearch = 'output.predicted-library';
   } else if (libraryRelevant && librarySlot.filled) {
     // User library — may need format conversion before it reaches the engine.
+    // Osprey reads a .blib, a .tsv and a .parquet itself: no conversion.
     const ext = detectLibraryExt(state.values['spectral_library']);
     if (ext === 'blib' && (engine === 'diann' || engine === 'encyclopedia')) {
       addNode(g, {
@@ -872,6 +948,30 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
       stage: searchOutputStage,
     });
     addEdge(g, 'process.cascadia', 'output.cascadia-fasta');
+  } else if (engine === 'osprey') {
+    // One node for the four steps the workflow splits Osprey's search into
+    // (scoring and re-scoring per file, and the two FDR steps). They are
+    // given the MS files and the library, not the FASTA. The result is
+    // osprey.blib, which Skyline imports.
+    addNode(g, {
+      id: 'process.osprey',
+      kind: 'process',
+      label: 'Osprey search',
+      status: 'active',
+      stage: searchStage,
+    });
+    addEdge(g, wideSpectraSource, 'process.osprey');
+    if (wideSearchLibrary) addEdge(g, wideSearchLibrary, 'process.osprey');
+
+    addNode(g, {
+      id: 'output.osprey-results',
+      kind: 'output-file',
+      label: 'Search results',
+      sublabel: 'Osprey',
+      status: 'active',
+      stage: searchOutputStage,
+    });
+    addEdge(g, 'process.osprey', 'output.osprey-results');
   } else {
     addNode(g, {
       id: 'process.no-search',
@@ -905,6 +1005,7 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     if (engine === 'diann') addEdge(g, 'output.diann-results', 'process.skyline');
     else if (engine === 'encyclopedia') addEdge(g, 'output.encyclopedia-results', 'process.skyline');
     else if (engine === 'cascadia') addEdge(g, 'output.cascadia-results', 'process.skyline');
+    else if (engine === 'osprey') addEdge(g, 'output.osprey-results', 'process.skyline');
     else if (engine === null && wideSearchLibrary) addEdge(g, wideSearchLibrary, 'process.skyline');
     addEdge(g, 'input.skyline-template', 'process.skyline');
 
@@ -1073,6 +1174,13 @@ export function computeWorkflowGraph(state: FormState): WorkflowGraph {
     if (engine === 'cascadia') {
       addEdge(g, 'output.cascadia-results', 'process.panorama-upload');
       addEdge(g, 'output.cascadia-fasta', 'process.panorama-upload');
+    }
+    if (engine === 'osprey') {
+      // The result, and when Osprey predicted, the predicted library and the
+      // tuned models. (An edge to a node that is not there is dropped.)
+      addEdge(g, 'output.osprey-results', 'process.panorama-upload');
+      addEdge(g, 'output.predicted-library', 'process.panorama-upload');
+      addEdge(g, 'output.osprey-model', 'process.panorama-upload');
     }
     if (carafe) addEdge(g, 'output.carafe-library', 'process.panorama-upload');
     if (!skylineSkip) addEdge(g, 'output.skyline-doc', 'process.panorama-upload');

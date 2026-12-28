@@ -950,3 +950,221 @@ describe('computeWorkflowGraph — edge integrity', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Named batches
+// ---------------------------------------------------------------------------
+
+describe('computeWorkflowGraph — named batches', () => {
+  // A batch is { name, paths }. Read as { name, path }, the spectra node
+  // showed "?" and the file types of the batches were not seen.
+  const batches = (paths: string[]) => ({
+    kind: 'batch-map',
+    entries: [
+      { name: 'Plate1', paths },
+      { name: 'Plate2', paths: ['/data/plate2'] },
+    ],
+  });
+  const base = { use_carafe: false, search_engine: 'diann', fasta: '/db.fasta' };
+
+  it('shows the spectra as given, with the number of batches', () => {
+    const g = computeWorkflowGraph(makeState({ values: { ...base, quant_spectra_dir: batches(['/data/plate1']) } }));
+    expect(nodeById(g, 'input.spectra')?.status).toBe('active');
+    expect(nodeById(g, 'input.spectra')?.label).toBe('2 batches');
+  });
+
+  it('asks for the spectra while no batch has a name and a path', () => {
+    const empty = { kind: 'batch-map', entries: [{ name: 'Plate1', paths: [''] }] };
+    const g = computeWorkflowGraph(makeState({ values: { ...base, quant_spectra_dir: empty } }));
+    expect(nodeById(g, 'input.spectra')?.status).toBe('required-missing');
+  });
+
+  it('sees the file types of the batches: mzML files need no conversion', () => {
+    const g = computeWorkflowGraph(
+      makeState({ values: { ...base, quant_spectra_dir: { kind: 'batch-map', entries: [{ name: 'A', paths: ['/d/a.mzML', '/d/b.mzML'] }] } } }),
+    );
+    expect(nodeById(g, 'process.msconvert')).toBeUndefined();
+    const raw = computeWorkflowGraph(
+      makeState({ values: { ...base, quant_spectra_dir: { kind: 'batch-map', entries: [{ name: 'A', paths: ['/d/a.raw'] }] } } }),
+    );
+    expect(nodeById(raw, 'process.msconvert')).toBeDefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Osprey
+// ---------------------------------------------------------------------------
+
+describe('computeWorkflowGraph — Osprey', () => {
+  const base = {
+    use_carafe: false,
+    search_engine: 'osprey',
+    fasta: '/db.fasta',
+    quant_spectra_dir: { kind: 'single', path: '/data/wide' },
+    quant_spectra_glob: '*.raw',
+  };
+  const training = {
+    ...base,
+    use_carafe: true,
+    'carafe.source': 'file',
+    'carafe.spectra_file': '/data/wide/sample_05.raw',
+  };
+  const ids = (g: WorkflowGraph): string[] => g.nodes.map((n) => n.id);
+
+  it('predicts a library from the FASTA, searches, and hands the result to Skyline', () => {
+    const g = computeWorkflowGraph(makeState({ values: base }));
+    expect(nodeById(g, 'process.osprey-predict')?.sublabel).toBe('Osprey');
+    expect(hasEdge(g, 'input.fasta', 'process.osprey-predict')).toBe(true);
+    expect(hasEdge(g, 'process.osprey-predict', 'output.predicted-library')).toBe(true);
+    expect(nodeById(g, 'output.predicted-library')?.sublabel).toBe('.blib');
+    expect(hasEdge(g, 'output.predicted-library', 'process.osprey')).toBe(true);
+    expect(hasEdge(g, 'output.wide-prepared', 'process.osprey')).toBe(true);
+    expect(hasEdge(g, 'process.osprey', 'output.osprey-results')).toBe(true);
+    expect(hasEdge(g, 'output.osprey-results', 'process.skyline')).toBe(true);
+    expect(hasEdge(g, 'input.fasta', 'process.skyline')).toBe(true);
+    // The search steps are given the files and the library, not the FASTA.
+    expect(hasEdge(g, 'input.fasta', 'process.osprey')).toBe(false);
+  });
+
+  it('has no step of another engine, and no training step without training files', () => {
+    const present = ids(computeWorkflowGraph(makeState({ values: base })));
+    for (const id of [
+      'process.diann',
+      'process.diann-build-lib',
+      'process.diann-calibrate',
+      'process.carafe',
+      'process.encyclopedia',
+      'process.no-search',
+      'process.osprey-training-library',
+      'process.osprey-tune',
+      'output.osprey-model',
+      'input.carafe-spectra',
+    ]) {
+      expect(present, id).not.toContain(id);
+    }
+  });
+
+  it('with training files: a training library, the tuning, then the prediction with the tuned models', () => {
+    const g = computeWorkflowGraph(makeState({ values: training }));
+    expect(nodeById(g, 'input.carafe-spectra')?.sublabel).toBe('Training files');
+    expect(nodeById(g, 'input.carafe-spectra')?.formPath).toBe('carafe.spectra_file');
+    expect(hasEdge(g, 'input.fasta', 'process.osprey-training-library')).toBe(true);
+    expect(hasEdge(g, 'process.osprey-training-library', 'process.osprey-tune')).toBe(true);
+    expect(hasEdge(g, 'output.carafe-prepared', 'process.osprey-tune')).toBe(true);
+    expect(nodeById(g, 'output.carafe-prepared')?.label).toBe('Prepared training');
+    expect(hasEdge(g, 'process.osprey-tune', 'output.osprey-model')).toBe(true);
+    expect(hasEdge(g, 'output.osprey-model', 'process.osprey-predict')).toBe(true);
+    expect(hasEdge(g, 'output.predicted-library', 'process.osprey')).toBe(true);
+    // The Carafe step does not run with Osprey.
+    expect(nodeById(g, 'process.carafe')).toBeUndefined();
+    expect(nodeById(g, 'output.carafe-library')).toBeUndefined();
+  });
+
+  it('puts the training steps in rows of their own, in order, before the search', () => {
+    const g = computeWorkflowGraph(makeState({ values: training }));
+    const stage = (id: string): number => nodeById(g, id)!.stage;
+    const order = [
+      'process.osprey-training-library',
+      'process.osprey-tune',
+      'output.osprey-model',
+      'process.osprey-predict',
+      'output.predicted-library',
+      'process.osprey',
+      'output.osprey-results',
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(stage(order[i]!), order[i]).toBeGreaterThan(stage(order[i - 1]!));
+    }
+  });
+
+  it('with vendor RAW: no conversion, for the training file either (Carafe always converts)', () => {
+    const g = computeWorkflowGraph(
+      makeState({ values: { ...training, use_vendor_raw: true, 'msconvert.do_demultiplex': false } }),
+    );
+    expect(nodeById(g, 'process.msconvert')).toBeUndefined();
+    expect(hasEdge(g, 'input.spectra', 'process.osprey')).toBe(true);
+    expect(hasEdge(g, 'input.carafe-spectra', 'process.osprey-tune')).toBe(true);
+    const carafe = computeWorkflowGraph(
+      makeState({ values: { ...training, search_engine: 'diann', use_vendor_raw: true } }),
+    );
+    expect(hasEdge(carafe, 'input.carafe-spectra', 'process.msconvert')).toBe(true);
+  });
+
+  it('with an mzML training file: nothing to convert for it', () => {
+    const g = computeWorkflowGraph(
+      makeState({ values: { ...training, 'carafe.spectra_file': '/data/train.mzML' } }),
+    );
+    expect(nodeById(g, 'output.carafe-prepared')).toBeUndefined();
+    expect(hasEdge(g, 'input.carafe-spectra', 'process.osprey-tune')).toBe(true);
+  });
+
+  it('asks for the training files when the switch is on and none is chosen', () => {
+    const g = computeWorkflowGraph(makeState({ values: { ...base, use_carafe: true } }));
+    expect(nodeById(g, 'input.carafe-spectra')?.status).toBe('required-missing');
+    expect(nodeById(g, 'input.carafe-spectra')?.formPath).toBe('carafe.source');
+  });
+
+  it('searches a library of the user\'s as it is: no prediction, no conversion', () => {
+    for (const library of ['/lib/a.blib', '/lib/a.tsv', '/lib/a.parquet']) {
+      const g = computeWorkflowGraph(makeState({ values: { ...base, spectral_library: library } }));
+      expect(hasEdge(g, 'input.library', 'process.osprey'), library).toBe(true);
+      const present = ids(g);
+      for (const id of ['process.osprey-predict', 'process.blib-to-dlib', 'process.dlib-to-tsv', 'output.predicted-library']) {
+        expect(present, `${library} ${id}`).not.toContain(id);
+      }
+    }
+  });
+
+  it('shows no training step beside a library of the user\'s (the form refuses the two together)', () => {
+    const g = computeWorkflowGraph(makeState({ values: { ...training, spectral_library: '/lib/a.blib' } }));
+    expect(nodeById(g, 'process.osprey-tune')).toBeUndefined();
+    expect(nodeById(g, 'input.carafe-spectra')).toBeUndefined();
+    expect(hasEdge(g, 'input.library', 'process.osprey')).toBe(true);
+  });
+
+  it('asks for the FASTA, which Osprey needs with a library too', () => {
+    const g = computeWorkflowGraph(
+      makeState({ values: { ...base, fasta: undefined, spectral_library: '/lib/a.blib' } }),
+    );
+    expect(nodeById(g, 'input.fasta')?.status).toBe('required-missing');
+  });
+
+  it('has no empirical-library step and unzips nothing', () => {
+    const g = computeWorkflowGraph(
+      makeState({
+        values: { ...base, chromatogram_library_spectra_dir: '/narrow', quant_spectra_glob: '*.d.zip' },
+      }),
+    );
+    const present = ids(g);
+    for (const id of ['input.narrow', 'process.diann-narrow', 'process.narrow-elib', 'process.unzip']) {
+      expect(present, id).not.toContain(id);
+    }
+  });
+
+  it('uploads the result, the predicted library and the tuned models', () => {
+    const g = computeWorkflowGraph(makeState({ values: { ...training, 'panorama.upload': true } }));
+    for (const from of ['output.osprey-results', 'output.predicted-library', 'output.osprey-model']) {
+      expect(hasEdge(g, from, 'process.panorama-upload'), from).toBe(true);
+    }
+    const library = computeWorkflowGraph(
+      makeState({ values: { ...base, spectral_library: '/lib/a.blib', 'panorama.upload': true } }),
+    );
+    expect(hasEdge(library, 'output.osprey-results', 'process.panorama-upload')).toBe(true);
+    expect(library.edges.some((e) => e.from === 'output.predicted-library')).toBe(false);
+  });
+
+  it('reads the engine in either spelling', () => {
+    const g = computeWorkflowGraph(makeState({ values: { ...base, search_engine: 'Osprey' } }));
+    expect(nodeById(g, 'process.osprey')).toBeDefined();
+  });
+
+  it('leaves no edge without both of its nodes', () => {
+    for (const values of [base, training, { ...base, spectral_library: '/l.blib' }, { ...training, 'panorama.upload': true }]) {
+      const g = computeWorkflowGraph(makeState({ values }));
+      const present = new Set(ids(g));
+      for (const e of g.edges) {
+        expect(present.has(e.from) && present.has(e.to), `${e.from} -> ${e.to}`).toBe(true);
+      }
+    }
+  });
+});

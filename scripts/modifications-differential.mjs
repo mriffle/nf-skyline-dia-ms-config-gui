@@ -62,14 +62,15 @@ import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 function option(name) {
   const i = process.argv.indexOf(name);
   return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : null;
 }
 const PORT = Number(option('--port') ?? 5173);
-const PROOF = option('--proof');
+// Made absolute: its paths are typed into the form, and a stub run starts in a folder of its own.
+const PROOF = option('--proof') === null ? null : resolve(option('--proof'));
 const SEED = Number(option('--seed') ?? 20261225);
 const COUNT = Number(option('--count') ?? 80);
 const ONLY = option('--only') === null ? null : Number(option('--only'));

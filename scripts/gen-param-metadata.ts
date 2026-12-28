@@ -25,6 +25,7 @@ type JsonSchemaNode = {
   hidden?: boolean;
   minimum?: number;
   maximum?: number;
+  exclusiveMinimum?: number;
   anyOf?: JsonSchemaNode[];
   items?: JsonSchemaNode;
   additionalProperties?: unknown;
@@ -43,6 +44,7 @@ type Entry = {
   hidden: boolean;
   minimum?: number;
   maximum?: number;
+  exclusiveMinimum?: number;
 };
 
 function isObjectWithProperties(node: JsonSchemaNode): boolean {
@@ -131,6 +133,7 @@ function walk(prefix: string, node: JsonSchemaNode, inheritedHidden: boolean, ou
     hidden: inheritedHidden || node.hidden === true,
     ...(node.minimum !== undefined ? { minimum: node.minimum } : {}),
     ...(node.maximum !== undefined ? { maximum: node.maximum } : {}),
+    ...(node.exclusiveMinimum !== undefined ? { exclusiveMinimum: node.exclusiveMinimum } : {}),
   });
 }
 
@@ -150,6 +153,7 @@ function emit(entries: Entry[]): string {
     segments.push(`hidden: ${entry.hidden}`);
     if (entry.minimum !== undefined) segments.push(`minimum: ${entry.minimum}`);
     if (entry.maximum !== undefined) segments.push(`maximum: ${entry.maximum}`);
+    if (entry.exclusiveMinimum !== undefined) segments.push(`exclusiveMinimum: ${entry.exclusiveMinimum}`);
     lines.push(`  ${JSON.stringify(entry.path)}: { ${segments.join(', ')} } satisfies SchemaDerivedEntry,`);
   }
   lines.push('} as const;');

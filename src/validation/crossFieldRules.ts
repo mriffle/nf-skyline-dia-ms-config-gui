@@ -11,6 +11,7 @@ import type { FormState } from '../params/paramMetadata';
 import type { MetadataTable } from '../metadata/types';
 import { columnValues, variableColumns, replicateNames } from '../metadata/options';
 import { modificationRules } from './modificationRules';
+import { ospreyRules } from './ospreyRules';
 
 export interface CrossFieldRule {
   readonly id: string;
@@ -80,6 +81,13 @@ function quantSpectraKind(value: unknown): 'single' | 'list' | 'batch-map' | nul
 }
 
 const CARAFE_SOURCES = new Set(['file', 'dir', 'pdc-files', 'pdc-sample']);
+
+// With Osprey the Carafe switch and its file fields name the files Osprey
+// tunes its prediction on (CLAUDE.md §14); the messages say so.
+function isOspreyEngine(s: FormState): boolean {
+  const engine = s.values['search_engine'];
+  return typeof engine === 'string' && engine.toLowerCase() === 'osprey';
+}
 
 // ---------------------------------------------------------------------------
 // Reusable glob-xor-regex check
@@ -191,7 +199,7 @@ const ruleGlobXorRegexCarafe: CrossFieldRule = {
       'carafe.spectra_glob',
       'carafe.spectra_regex',
       'carafe.spectra_files',
-      'Carafe file matching',
+      isOspreyEngine(s) ? 'Training file matching' : 'Carafe file matching',
     );
   },
 };
@@ -221,7 +229,9 @@ const ruleCarafeSourceRequired: CrossFieldRule = {
     const src = s.values['carafe.source'];
     if (typeof src === 'string' && CARAFE_SOURCES.has(src)) return null;
     return {
-      message: 'Pick a Carafe input source (file, dir, PDC files, or PDC sample).',
+      message: isOspreyEngine(s)
+        ? 'Pick the training files Osprey tunes its prediction on (a file or a directory), or turn the tuning off.'
+        : 'Pick a Carafe input source (file, dir, PDC files, or PDC sample).',
       fields: ['use_carafe', 'carafe.source'],
     };
   },
@@ -238,14 +248,16 @@ const ruleCarafeInputMatchesSource: CrossFieldRule = {
       case 'file': {
         if (isNonEmptyString(s.values['carafe.spectra_file'])) return null;
         return {
-          message: 'Carafe input file is required.',
+          message: isOspreyEngine(s) ? 'The Osprey training file is required.' : 'Carafe input file is required.',
           fields: ['carafe.source', 'carafe.spectra_file'],
         };
       }
       case 'dir': {
         if (isNonEmptyString(s.values['carafe.spectra_dir'])) return null;
         return {
-          message: 'Carafe input directory is required.',
+          message: isOspreyEngine(s)
+            ? 'The Osprey training files directory is required.'
+            : 'Carafe input directory is required.',
           fields: ['carafe.source', 'carafe.spectra_dir'],
         };
       }
@@ -342,15 +354,17 @@ const ruleFastaRequiredWhenSearching: CrossFieldRule = {
   severity: 'error',
   check: (s) => {
     const engine = s.values['search_engine'];
+    // Osprey needs it whether or not a spectral library is given.
     const wantsFasta =
       engine === 'diann' ||
       engine === 'DiaNN' ||
       engine === 'encyclopedia' ||
-      engine === 'EncyclopeDIA';
+      engine === 'EncyclopeDIA' ||
+      isOspreyEngine(s);
     if (!wantsFasta) return null;
     if (isNonEmptyString(s.values['fasta'])) return null;
     return {
-      message: 'A background FASTA is required for DIA-NN and EncyclopeDIA.',
+      message: 'A background FASTA is required for DIA-NN, EncyclopeDIA and Osprey.',
       fields: ['fasta', 'search_engine'],
     };
   },
@@ -422,9 +436,11 @@ const ruleBatchModeEngine: CrossFieldRule = {
     if (s.mode === 'general') {
       const kind = quantSpectraKind(s.values['quant_spectra_dir']);
       if (kind !== 'batch-map') return null;
-      if (isDiann) return null;
+      // DIA-NN and Osprey search the files of every batch together and make
+      // a document per batch; EncyclopeDIA and Cascadia stop on batches.
+      if (isDiann || isOspreyEngine(s)) return null;
       return {
-        message: 'Batch-map quant input requires the DIA-NN search engine.',
+        message: 'Batch-map quant input requires the DIA-NN or the Osprey search engine.',
         fields: ['quant_spectra_dir', 'search_engine'],
       };
     }
@@ -539,7 +555,7 @@ const rulePanoramaImportPrereqs: CrossFieldRule = {
 // 18. vendor-raw-engine
 // Mirrors a startup check in the workflow's main.nf. use_vendor_raw skips
 // msconvert for every engine, but EncyclopeDIA and Cascadia read mzML only.
-// DIA-NN and no-search (null; Skyline reads the files) are allowed. Silent
+// DIA-NN, Osprey and no-search (null; Skyline reads the files) are allowed. Silent
 // under msconvert_only, as in the workflow: rule 18c covers that.
 const ruleVendorRawEngine: CrossFieldRule = {
   id: 'vendor-raw-engine',
@@ -553,7 +569,7 @@ const ruleVendorRawEngine: CrossFieldRule = {
     if (lower !== 'encyclopedia' && lower !== 'cascadia') return null;
     return {
       message:
-        'Vendor RAW cannot be read directly by EncyclopeDIA or Cascadia; the workflow rejects this combination. Turn off "Use vendor RAW directly" or switch the search engine to DIA-NN.',
+        'Vendor RAW cannot be read directly by EncyclopeDIA or Cascadia; the workflow rejects this combination. Turn off "Use vendor RAW directly" or switch the search engine to DIA-NN or Osprey.',
       fields: ['use_vendor_raw', 'search_engine'],
     };
   },
@@ -916,6 +932,7 @@ export const crossFieldRules: readonly CrossFieldRule[] = Object.freeze([
   ruleQcReportFormatRequired,
   rulePdcGeneDataRequiresGroupByGene,
   ...modificationRules,
+  ...ospreyRules,
   ruleMetadataColorVars,
   ruleMetadataExcludeReplicates,
   ruleMetadataBatch1,

@@ -70,8 +70,13 @@ function isQuantSpectraSet(value: unknown): boolean {
       Array.isArray(v.entries) &&
       v.entries.some((e): boolean => {
         if (e === null || typeof e !== 'object') return false;
-        const obj = e as { name?: unknown; path?: unknown };
-        return isNonEmptyString(obj.name) && isNonEmptyString(obj.path);
+        // A batch has a name and one or more paths (it had a single `path`
+        // before a batch could span directories; read as that, Next stayed
+        // disabled for every batch map).
+        const obj = e as { name?: unknown; paths?: unknown };
+        return (
+          isNonEmptyString(obj.name) && Array.isArray(obj.paths) && obj.paths.some(isNonEmptyString)
+        );
       })
     );
   }

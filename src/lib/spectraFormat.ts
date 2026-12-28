@@ -103,13 +103,12 @@ export function factsForQuantSpectra(
     return factsFromPaths(paths, quantSpectraGlob);
   }
   if (u.kind === 'batch-map' && Array.isArray(u.entries)) {
-    const paths = u.entries
-      .map((e): string | null => {
-        if (e === null || typeof e !== 'object') return null;
-        const r = e as { path?: unknown };
-        return isNonEmptyString(r.path) ? r.path : null;
-      })
-      .filter((p): p is string => p !== null);
+    // A batch has one or more paths ({ name, paths }).
+    const paths = u.entries.flatMap((e): string[] => {
+      if (e === null || typeof e !== 'object') return [];
+      const r = e as { paths?: unknown };
+      return Array.isArray(r.paths) ? r.paths.filter((p): p is string => isNonEmptyString(p)) : [];
+    });
     return factsFromPaths(paths, quantSpectraGlob);
   }
   return emptyFacts();

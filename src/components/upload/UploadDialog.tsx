@@ -96,7 +96,8 @@ export function UploadDialog({
                 </span>
               ) : null}
               {' · '}
-              Carafe: <strong className="text-slate-800">{carafeLabel}</strong>
+              {report.ospreyEngine ? 'Osprey training files' : 'Carafe'}:{' '}
+              <strong className="text-slate-800">{carafeLabel}</strong>
             </p>
           </div>
 
@@ -260,6 +261,8 @@ function isDiscardIssue(issue: UploadIssue): boolean {
     case 'null-read-as-false':
     case 'carafe-multiple-inputs':
     case 'legacy-modifications':
+    case 'osprey-carafe-unused':
+    case 'osprey-empty-option-string':
       return false;
   }
 }
@@ -275,9 +278,6 @@ function formatIssue(issue: UploadIssue): string {
     case 'hidden-param-preserved':
       return `${issue.path} — loaded verbatim (no UI control; value will re-emit)`;
     case 'ignored-param':
-      if (issue.path.startsWith('osprey.')) {
-        return `${issue.path} — not loaded: Osprey is not supported by this version of the configuration builder`;
-      }
       return `${issue.path} — ignored (infrastructure or deprecated)`;
     case 'type-mismatch':
       if (issue.gotType === 'null') {
@@ -308,12 +308,13 @@ function formatIssue(issue: UploadIssue): string {
     case 'null-read-as-false':
       return `${issue.path} — "= null" read as false (the workflow treats it as off)`;
     case 'unsupported-value':
-      if (issue.path === 'search_engine') {
-        return `search_engine = '${issue.got}' — Osprey is not supported by this version of the configuration builder; the line was not loaded, and neither are the osprey.* parameters`;
-      }
       return `${issue.path} = '${issue.got}' — not supported by this version of the configuration builder`;
     case 'legacy-modifications':
       return issue.text;
+    case 'osprey-empty-option-string':
+      return `${issue.paths.join(', ')} = '' — an empty string asks for Osprey's own defaults in place of the workflow's. This form reads an empty field as "not set" and will not write the line, so the workflow's default applies. To change the options, type the ones you want into the field.`;
+    case 'osprey-carafe-unused':
+      return `${issue.paths.join(', ')} — not used with Osprey, where the Carafe step does not run, and the workflow stops an Osprey run that sets ${issue.paths.length === 1 ? 'it' : 'them'}. Not written to the new file. Library options go in osprey.library_params, tuning options in osprey.training_params.`;
     case 'carafe-multiple-inputs': {
       const others = issue.paths.filter((p) => p !== issue.used);
       return `More than one Carafe input is set (${issue.paths.join(', ')}); the workflow allows one. ${issue.used} is used; ${others.join(', ')} will not be written unless you change the Carafe input source`;

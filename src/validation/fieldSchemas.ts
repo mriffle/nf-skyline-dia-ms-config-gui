@@ -44,6 +44,9 @@ function numberSchema(meta: ParamMeta): ZodTypeAny {
   if (entry?.maximum !== undefined) {
     s = s.max(entry.maximum, { message: `Must be ≤ ${entry.maximum}.` });
   }
+  if (entry?.exclusiveMinimum !== undefined) {
+    s = s.gt(entry.exclusiveMinimum, { message: `Must be greater than ${entry.exclusiveMinimum}.` });
+  }
   return s;
 }
 

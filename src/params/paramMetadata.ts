@@ -64,6 +64,14 @@ export type SectionId =
   | 'panorama'
   | 'execution';
 
+// The texts of a field that textWhen may replace.
+export interface ParamText {
+  readonly label?: string;
+  readonly help?: string;
+  readonly group?: string;
+  readonly placeholder?: string;
+}
+
 export interface ParamMeta {
   readonly path: string;
   readonly section: SectionId;
@@ -78,8 +86,20 @@ export interface ParamMeta {
   // any cross-field validation rule — it is presentation only.
   readonly requiredWhen?: (s: FormState) => boolean;
   readonly placeholder?: string;
+  // For an enum that may be left unset: the select offers "(not set)" once
+  // a value was picked, so that the choice can be taken back. Without it a
+  // select cannot be emptied again. osprey.fragment_unit, which must be
+  // set with the tolerance or not at all.
+  readonly clearable?: boolean;
   readonly examples?: readonly string[];
   readonly group?: string;
+  // Label, help and group that depend on the state, for a parameter that
+  // means something else in another run: with Osprey the carafe.* file
+  // parameters name the files its prediction models are tuned on. Returns
+  // the texts to use in place of the ones above, or null. Read them with
+  // resolveText(), never directly: the field, its group heading and the
+  // comment above the line in the generated file all go through it.
+  readonly textWhen?: (s: FormState) => ParamText | null;
   readonly virtual?: boolean;
   readonly affects?: readonly string[];
   // For metadata-single / metadata-multi widgets: which aspect of the
@@ -137,28 +157,12 @@ export const IGNORED_PARAM_PATHS: ReadonlySet<string> = new Set([
   // Legacy / deprecated aliases not surfaced in the UI. The schema does not
   // mark these hidden, but the workflow treats them as legacy.
   'panorama_upload',
-  // Osprey (search_engine = 'osprey') is in the workflow's schema, and this
-  // version of the builder does not offer it: Osprey support is a later
-  // release of its own (maintainer's decision, 2026-12-24). Until then its
-  // parameters are not surfaced and an uploaded one is discarded.
-  'osprey.resolution',
-  'osprey.fragment_tolerance',
-  'osprey.fragment_unit',
-  'osprey.run_fdr',
-  'osprey.experiment_fdr',
-  'osprey.protein_fdr',
-  'osprey.fdr_level',
-  'osprey.shared_peptides',
-  'osprey.search_params',
-  'osprey.library_params',
-  'osprey.training_params',
 ]);
 
 // Enum values of the schema that the form does not offer and an upload does
-// not load. See the note on Osprey above.
-export const HIDDEN_ENUM_VALUES: Readonly<Record<string, readonly string[]>> = {
-  search_engine: ['osprey', 'Osprey'],
-};
+// not load. None at present: Osprey was hidden this way until the builder
+// learned it (CLAUDE.md §14). Kept for the next value of that kind.
+export const HIDDEN_ENUM_VALUES: Readonly<Record<string, readonly string[]>> = {};
 
 export function isHiddenEnumValue(path: string, value: unknown): boolean {
   return typeof value === 'string' && (HIDDEN_ENUM_VALUES[path]?.includes(value) ?? false);
@@ -182,22 +186,44 @@ function searchEngineIs(...engines: readonly string[]) {
   };
 }
 
+// The switch "Generate a library with Carafe". With Osprey the same switch
+// and the same carafe.* file parameters name the files Osprey tunes its own
+// prediction models on, and the Carafe step does not run (CLAUDE.md §14).
 const carafeEnabled = (s: FormState) => s.values['use_carafe'] === true;
 
 function carafeSourceIs(value: string) {
   return (s: FormState) => carafeEnabled(s) && s.values['carafe.source'] === value;
 }
 
+const isOsprey = searchEngineIs('osprey', 'Osprey');
+
+// The Carafe step itself runs: the switch is on and the engine is not Osprey.
+// carafe_step_runs() in the workflow's modules/modifications.nf.
+export const carafeStepRuns = (s: FormState) => carafeEnabled(s) && !isOsprey(s);
+
+// Osprey predicts the library: an Osprey search with no library given.
+const ospreyPredicts = (s: FormState) => {
+  if (!isOsprey(s)) return false;
+  const library = s.values['spectral_library'];
+  return !(typeof library === 'string' && library.trim() !== '');
+};
+
 // The workflow's own DIA-NN steps run: the main search, or the library
 // prediction and small DIA-NN search Carafe needs when no peptide-results file
 // is supplied. Those two run whatever the search engine is, in the DIA-NN
 // image, with the FASTA digest parameters and the wide-window tolerances.
+// Not with Osprey, where the Carafe step does not run.
 const workflowRunsDiann = (s: FormState) => {
   if (searchEngineIs('diann', 'DiaNN')(s)) return true;
   const peptideResults = s.values['carafe.peptide_results_file'];
   const hasPeptideResults = typeof peptideResults === 'string' && peptideResults.trim() !== '';
-  return carafeEnabled(s) && !hasPeptideResults;
+  return carafeStepRuns(s) && !hasPeptideResults;
 };
+
+// For textWhen: these texts with Osprey, the entry's own otherwise.
+function withOsprey(text: ParamText) {
+  return (s: FormState): ParamText | null => (isOsprey(s) ? text : null);
+}
 
 // A DIA-NN narrow-window (empirical-library) search will run.
 const diannNarrowSearch = (s: FormState) => {
@@ -240,11 +266,11 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'fasta',
     section: 'essentials',
     label: 'Background FASTA',
-    help: 'Protein sequence database (.fasta / .fa). Required for DIA-NN and EncyclopeDIA. Cascadia generates its own FASTA from identifications.',
+    help: 'Protein sequence database (.fasta / .fa). Required for DIA-NN, EncyclopeDIA and Osprey. Cascadia generates its own FASTA from identifications. Osprey predicts a library only from a file whose name ends in .fasta or .fa.',
     tier: 'common',
     widget: 'file-or-url',
     placeholder: '/path/to/proteins.fasta',
-    requiredWhen: searchEngineIs('diann', 'encyclopedia'),
+    requiredWhen: searchEngineIs('diann', 'encyclopedia', 'osprey'),
   },
 
   // =====================================================================
@@ -277,7 +303,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'chromatogram_library_spectra_dir',
     section: 'input-general',
     label: 'Empirical-library spectra',
-    help: 'Optional spectra used to build an empirical library before the main quantitative search. Typically narrow-window GPF acquisitions, pooled samples, or a subset of the files to be quantified. Single path or list. Supported by EncyclopeDIA (builds a chromatogram library / .elib) and DIA-NN (runs a subset search to refine the library).',
+    help: 'Optional spectra used to build an empirical library before the main quantitative search. Typically narrow-window GPF acquisitions, pooled samples, or a subset of the files to be quantified. Single path or list. Supported by EncyclopeDIA (builds a chromatogram library / .elib) and DIA-NN (runs a subset search to refine the library). Not with Osprey, which has no such search: the workflow stops when this is set.',
     tier: 'common',
     widget: 'file-or-url',
     placeholder: '/path/to/empirical-library-spectra or https://panorama.../WebDAV/...',
@@ -298,7 +324,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'use_vendor_raw',
     section: 'input-general',
     label: 'Use vendor RAW directly',
-    help: 'Skip msconvert and feed vendor RAW files straight to the search engine. Only supported by DIA-NN. Cannot be used with overlapping (staggered) DIA windows, since demultiplexing them requires msconvert.',
+    help: 'Skip msconvert and feed vendor RAW files straight to the search engine. Supported by DIA-NN and by Osprey (Thermo .raw files only). Cannot be used with overlapping (staggered) DIA windows, since demultiplexing them requires msconvert.',
     tier: 'common',
     widget: 'boolean',
   },
@@ -415,7 +441,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'search_engine',
     section: 'search',
     label: 'Search engine',
-    help: 'Which search engine to run. PDC mode requires DIA-NN. Always written to the generated config — this is a load-bearing parameter so we keep it explicit.',
+    help: 'Which search engine to run. PDC mode requires DIA-NN. Osprey reads .mzML and Thermo .raw files, not Bruker data, and has no empirical-library search. Always written to the generated config — this is a load-bearing parameter so we keep it explicit.',
     tier: 'common',
     widget: 'enum',
     // The workflow schema declares 'encyclopedia' as the default; the
@@ -592,6 +618,124 @@ export const paramMetadata: readonly ParamMeta[] = [
     alwaysEmit: searchEngineIs('cascadia', 'CascaDIA', 'Cascadia'),
     group: 'Cascadia',
   },
+  {
+    path: 'osprey.resolution',
+    section: 'search',
+    label: 'Osprey: resolution',
+    help: "How Osprey scores spectra: 'hram' (Orbitrap, Astral and TOF instruments), 'unit' (ion traps such as the Stellar), or 'auto', which measures it from each MS file. Set it when the files come from more than one instrument, so that every file is scored the same way.",
+    tier: 'common',
+    widget: 'enum',
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.fragment_tolerance',
+    section: 'search',
+    label: 'Osprey: fragment tolerance',
+    help: 'Fragment m/z tolerance, in the unit of the next field. Set both or neither. With neither, Osprey uses its default for the resolution: 10 ppm for high-resolution data, 0.5 m/z for unit resolution.',
+    tier: 'common',
+    widget: 'number',
+    placeholder: 'not set',
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.fragment_unit',
+    section: 'search',
+    label: 'Osprey: fragment tolerance unit',
+    help: "The unit of the fragment tolerance: 'ppm' or 'mz'. Set both or neither.",
+    tier: 'common',
+    widget: 'enum',
+    clearable: true,
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.run_fdr',
+    section: 'search',
+    label: 'Osprey: run-level FDR',
+    help: 'The run-level FDR threshold (above 0, at most 1). With training files, their identifications at this threshold are what the prediction models are trained on.',
+    tier: 'advanced',
+    widget: 'number',
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.experiment_fdr',
+    section: 'search',
+    label: 'Osprey: experiment-level FDR',
+    help: 'A precursor is reported, and is in the library Skyline imports, when its q-value across all the runs is at most this (above 0, at most 1).',
+    tier: 'advanced',
+    widget: 'number',
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.protein_fdr',
+    section: 'search',
+    label: 'Osprey: protein FDR',
+    help: 'The protein-group q-value at which Osprey counts a group as found. Used when Osprey chooses the peptides that align the retention times of the runs, and for the counts in its log. It is not a filter: a precursor that passes the experiment-level FDR is in the library Skyline imports whatever its protein group.',
+    tier: 'advanced',
+    widget: 'number',
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.fdr_level',
+    section: 'search',
+    label: 'Osprey: FDR level',
+    help: "Which experiment-level q-value the experiment-level FDR applies to: 'precursor', 'peptide' (over all charge states of the peptide) or 'both' (the larger of the two).",
+    tier: 'advanced',
+    widget: 'enum',
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.shared_peptides',
+    section: 'search',
+    label: 'Osprey: shared peptides',
+    help: "How a peptide shared by several protein groups counts in protein inference: 'all' (toward every group), 'razor' (toward the group with the most unique peptides) or 'unique' (toward none).",
+    tier: 'advanced',
+    widget: 'enum',
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.search_params',
+    section: 'search',
+    label: 'Osprey search parameters',
+    help: 'Further Osprey options, passed to every search step. Do not put here an option that has a field above, a library prediction or tuning option (those have the two fields below), a modification option, or an option the workflow passes itself (the inputs and outputs, --task, --threads, --spectra-cache, --demux). To demultiplex overlapping windows, use msconvert. --decoys-in-library says that a spectral library of your own holds its decoys.',
+    tier: 'advanced',
+    widget: 'text',
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.library_params',
+    section: 'search',
+    label: 'Osprey library prediction options',
+    help: 'The options Osprey predicts the library with: enzyme, missed cleavages, peptide lengths, charges. The default matches the default Skyline template; with a template of your own, match its digestion and charges. Without training files, add --ms-instrument and --nce for your instrument and method (Osprey assumes an Eclipse at NCE 27); with training files leave both out. Do not put a modification option here (--fix-mod, --var-mod, --max-var): the workflow writes them from the Modifications section. Not used with a spectral library of your own.',
+    tier: 'advanced',
+    widget: 'text',
+    // Written only when edited, unlike the option strings of the other
+    // engines: a default that is written into every file cannot be changed
+    // in the workflow without stopping those files (CLAUDE.md §14).
+    // Shown in every Osprey search, as the next one is: the workflow checks
+    // both strings whether or not the run uses them, so a field that hid
+    // itself would leave an error with nowhere to go.
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
+  {
+    path: 'osprey.training_params',
+    section: 'search',
+    label: 'Osprey tuning options',
+    help: 'The options of tuning the prediction models on the training files. The default trains on identifications whose fragments correlate at 0.8 or better, and leaves out the b1 and y1 ions. Only tuning options may be given here. Not used without training files.',
+    tier: 'advanced',
+    widget: 'text',
+    visibleWhen: isOsprey,
+    group: 'Osprey',
+  },
 
   // =====================================================================
   // library (spectral library + Carafe)
@@ -604,6 +748,10 @@ export const paramMetadata: readonly ParamMeta[] = [
     tier: 'common',
     widget: 'file-or-url',
     placeholder: '/path/to/library.dlib',
+    textWhen: withOsprey({
+      placeholder: '/path/to/library.blib',
+      help: 'A spectral library for Osprey to search: a .blib, a DIA-NN .tsv library or a DIA-NN 2 .parquet library. Leave empty to have Osprey predict a library from the FASTA, which is the recommended way: for a library without decoys Osprey makes the decoys itself, and more false matches then pass its FDR thresholds.',
+    }),
     requiredWhen: (s) =>
       s.values['search_engine'] === null ||
       (searchEngineIs('encyclopedia')(s) && !carafeEnabled(s)),
@@ -616,6 +764,10 @@ export const paramMetadata: readonly ParamMeta[] = [
     tier: 'common',
     widget: 'boolean',
     virtual: true,
+    textWhen: withOsprey({
+      label: "Tune Osprey's prediction on your files",
+      help: 'Have Osprey tune its prediction models on DIA files from your instrument before it predicts the library. Recommended: Osprey then also reads the instrument and the collision energy from the files, which it otherwise assumes (an Orbitrap Eclipse at NCE 27). One file is usual, and it may be one of the files to be quantified. Carafe itself does not run with Osprey. Cannot be combined with a spectral library of your own: nothing is predicted then.',
+    }),
     affects: [
       'carafe.spectra_file',
       'carafe.spectra_dir',
@@ -641,6 +793,11 @@ export const paramMetadata: readonly ParamMeta[] = [
     visibleWhen: carafeEnabled,
     requiredWhen: carafeEnabled,
     group: 'Carafe input',
+    textWhen: withOsprey({
+      label: 'Training files',
+      help: 'Whether Osprey tunes its prediction models on a single file or on the files of a directory.',
+      group: 'Osprey training files',
+    }),
   },
   {
     path: 'carafe.spectra_file',
@@ -652,6 +809,11 @@ export const paramMetadata: readonly ParamMeta[] = [
     visibleWhen: (s) => carafeEnabled(s) && carafeSourceIs('file')(s),
     requiredWhen: carafeSourceIs('file'),
     group: 'Carafe input',
+    textWhen: withOsprey({
+      label: 'Training file',
+      help: 'A single .raw or .mzML file (not Bruker data). It may be one of the files to be quantified; one that is not is used for the tuning only. Local path or Panorama URL.',
+      group: 'Osprey training files',
+    }),
   },
   {
     path: 'carafe.spectra_dir',
@@ -663,6 +825,11 @@ export const paramMetadata: readonly ParamMeta[] = [
     visibleWhen: (s) => carafeEnabled(s) && carafeSourceIs('dir')(s),
     requiredWhen: carafeSourceIs('dir'),
     group: 'Carafe input',
+    textWhen: withOsprey({
+      label: 'Training files directory',
+      help: 'Directory of .raw or .mzML files. Local, authenticated Panorama, or Panorama Public. Filtered with the glob/regex below. Several training files should come from one method.',
+      group: 'Osprey training files',
+    }),
   },
   {
     path: 'carafe.spectra_files',
@@ -675,6 +842,11 @@ export const paramMetadata: readonly ParamMeta[] = [
     affects: ['carafe.spectra_glob', 'carafe.spectra_regex'],
     visibleWhen: (s) => carafeEnabled(s) && carafeSourceIs('dir')(s),
     group: 'Carafe input',
+    textWhen: withOsprey({
+      label: 'Training file matching',
+      help: 'Glob or regex applied inside the training files directory. Only used when the training files are a directory.',
+      group: 'Osprey training files',
+    }),
   },
   {
     path: 'carafe.pdc_files',
@@ -706,7 +878,9 @@ export const paramMetadata: readonly ParamMeta[] = [
     help: 'Pre-computed peptide-results input for Carafe. If omitted, a DIA-NN build-lib + search step generates it.',
     tier: 'advanced',
     widget: 'file-or-url',
-    visibleWhen: carafeEnabled,
+    // Not with Osprey: the Carafe step does not run, and the workflow stops
+    // an Osprey run with training files that sets one of these.
+    visibleWhen: carafeStepRuns,
     group: 'Carafe inputs (optional)',
   },
   {
@@ -716,7 +890,9 @@ export const paramMetadata: readonly ParamMeta[] = [
     help: 'Override the FASTA used by Carafe itself. Falls back to the main FASTA when unset.',
     tier: 'advanced',
     widget: 'file-or-url',
-    visibleWhen: carafeEnabled,
+    // Not with Osprey: the Carafe step does not run, and the workflow stops
+    // an Osprey run with training files that sets one of these.
+    visibleWhen: carafeStepRuns,
     group: 'Carafe inputs (optional)',
   },
   {
@@ -726,7 +902,9 @@ export const paramMetadata: readonly ParamMeta[] = [
     help: 'Override the FASTA used by the internal DIA-NN build-lib step when generating peptide results. Falls back to the main FASTA when unset.',
     tier: 'advanced',
     widget: 'file-or-url',
-    visibleWhen: carafeEnabled,
+    // Not with Osprey: the Carafe step does not run, and the workflow stops
+    // an Osprey run with training files that sets one of these.
+    visibleWhen: carafeStepRuns,
     group: 'Carafe inputs (optional)',
   },
   {
@@ -736,10 +914,12 @@ export const paramMetadata: readonly ParamMeta[] = [
     help: 'Extra Carafe command-line options. Do not set -ms, -db, -i, -se, -lf_type or -device here; the workflow manages those. Do not set a modification option either (-fixMod, -varMod, -maxVar, -mode, -user_var_mods, -mod2mass): the workflow writes them from the Modifications section, and stops when it finds one here.',
     tier: 'advanced',
     widget: 'textarea',
-    visibleWhen: carafeEnabled,
+    // Not with Osprey, as the three above: there the workflow stops on a
+    // value that is not the default.
+    visibleWhen: carafeStepRuns,
     // Surfaced in every Carafe-enabled config so users see exactly which
     // flags ran (and have a copy of the long default in front of them).
-    alwaysEmit: carafeEnabled,
+    alwaysEmit: carafeStepRuns,
     group: 'Carafe options',
   },
   {
@@ -749,11 +929,18 @@ export const paramMetadata: readonly ParamMeta[] = [
     help: 'Run Carafe on an NVIDIA GPU, which is several times faster. The workflow then uses the Carafe GPU image (a download of about 3.5 GB instead of 0.85 GB) and gives the container access to the GPU. Requires an NVIDIA GPU and driver in the execution environment (and the NVIDIA Container Toolkit under Docker); the RTX 50 series is not supported by Carafe 2.2.0. If Carafe finds no usable GPU it runs on the CPU, and the workflow prints a warning.',
     tier: 'advanced',
     widget: 'boolean',
-    visibleWhen: carafeEnabled,
+    // With Osprey it applies to every step that predicts or tunes, with or
+    // without training files, so it is shown whenever Osprey predicts.
+    visibleWhen: (s) => carafeEnabled(s) || ospreyPredicts(s),
     // Written into every Carafe-enabled config, as cascadia.use_gpu is for
     // Cascadia, so that the choice of device is visible in the file.
     alwaysEmit: carafeEnabled,
     group: 'Carafe options',
+    textWhen: withOsprey({
+      label: 'Osprey: use GPU for prediction',
+      help: 'Have Osprey predict the library, and tune its models, on an NVIDIA GPU. The workflow then runs those steps in the Osprey GPU image (a download of about 4.3 GB instead of 0.3 GB) and gives the container access to the GPU. Requires an NVIDIA GPU with a driver for CUDA 12.8 (release 570 or later), and the NVIDIA Container Toolkit under Docker. The search itself does not use a GPU. If Osprey cannot use the GPU the step runs on the CPU, and the workflow prints a warning.',
+      group: 'Osprey prediction',
+    }),
   },
 
   // =====================================================================
@@ -773,7 +960,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'modifications.variable',
     section: 'modifications',
     label: 'Variable modifications',
-    help: 'Modifications that are on some copies of a residue. The default is none. The workflow gives them to every program of the run: the program that predicts the library, the search engine and Skyline. Which ones can be chosen depends on what makes the spectral library (DIA-NN, Carafe, Cascadia, or a library of your own, which may hold any of them). Each one makes the library larger and the search slower; ask for the modifications the experiment is about.',
+    help: 'Modifications that are on some copies of a residue. The default is none. The workflow gives them to every program of the run: the program that predicts the library, the search engine and Skyline. Which ones can be chosen depends on what makes the spectral library (DIA-NN, Carafe, Osprey, Cascadia, or a library of your own, which may hold any of them). Each one makes the library larger and the search slower; ask for the modifications the experiment is about.',
     tier: 'common',
     widget: 'modification-list',
   },
@@ -1290,6 +1477,14 @@ export const paramMetadataByPath: Readonly<Record<string, ParamMeta>> = Object.f
   }, {}),
 );
 
+// The glob and the regex of each "file matching" field (a glob-regex-pair
+// widget: affects[0] is the glob, affects[1] the regex). The workflow takes
+// one of the two and its default glob is '*.raw', so a regex is written with
+// `<glob> = null` beside it (emitConfig), and an upload reads that pair back.
+export const GLOB_REGEX_PAIRS: readonly (readonly [string, string])[] = paramMetadata
+  .filter((m) => m.widget === 'glob-regex-pair' && (m.affects?.length ?? 0) === 2)
+  .map((m) => [m.affects![0]!, m.affects![1]!] as const);
+
 export function getSchemaEntry(path: string): SchemaDerivedEntry | undefined {
   return schemaDerived[path];
 }
@@ -1303,6 +1498,28 @@ export function getEffectiveDefault(meta: ParamMeta): unknown {
   if (meta.defaultOverride !== undefined) return meta.defaultOverride;
   if (meta.virtual) return undefined;
   return schemaDerived[meta.path]?.defaultValue;
+}
+
+// The label, help and group of a field in the given state: the entry's own,
+// or what its textWhen puts in their place (Osprey's reading of the carafe.*
+// file parameters). Everything that shows or writes one of the three reads
+// it here.
+export function resolveText(
+  meta: ParamMeta,
+  state: FormState,
+): {
+  readonly label: string;
+  readonly help: string;
+  readonly group: string | undefined;
+  readonly placeholder: string | undefined;
+} {
+  const other = meta.textWhen ? meta.textWhen(state) : null;
+  return {
+    label: other?.label ?? meta.label,
+    help: other?.help ?? meta.help,
+    group: other?.group ?? meta.group,
+    placeholder: other?.placeholder ?? meta.placeholder,
+  };
 }
 
 // Resolves whether a param is currently in always-emit mode given form state.

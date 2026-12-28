@@ -179,7 +179,20 @@ params {
     expect('carafe.include_phosphorylation' in values).toBe(false);
   });
 
-  it('says that Osprey is not supported, and discards its lines', async () => {
+  it('calls the Carafe switch by its Osprey name in the summary of an Osprey configuration', async () => {
+    const user = userEvent.setup();
+    render(<UploadControl />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(
+      input,
+      makeFile('osprey.config', "params {\n  fasta = '/db.fasta'\n  search_engine = 'osprey'\n  carafe.spectra_file = '/d/a.raw'\n}\n"),
+    );
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+    expect(screen.getByRole('dialog')).toHaveTextContent('Osprey training files: enabled (file)');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('Carafe: enabled');
+  });
+
+  it('loads an Osprey configuration: nothing is discarded', async () => {
     const user = userEvent.setup();
     render(<UploadControl />);
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -188,13 +201,13 @@ params {
       makeFile('osprey.config', "params {\n  fasta = '/db.fasta'\n  search_engine = 'osprey'\n  osprey.resolution = 'hram'\n}\n"),
     );
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
-    expect(screen.getByText('2 discarded')).toBeInTheDocument();
-    expect(screen.getByText(/search_engine = 'osprey' — Osprey is not supported by this version/)).toBeInTheDocument();
-    expect(screen.getByText(/osprey\.resolution — not loaded: Osprey is not supported by this version/)).toBeInTheDocument();
+    expect(screen.queryByText(/discarded/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not supported by this version/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Load' }));
-    // The form keeps its own default engine; nothing of Osprey is in it.
-    expect(useStore.getState().values['search_engine']).toBe('diann');
-    expect(Object.keys(useStore.getState().values).some((k) => k.startsWith('osprey'))).toBe(false);
+    expect(useStore.getState().values['search_engine']).toBe('osprey');
+    expect(useStore.getState().values['osprey.resolution']).toBe('hram');
+    // No carafe.* line: the training switch is off.
+    expect(useStore.getState().values['use_carafe']).toBe(false);
   });
 });
 

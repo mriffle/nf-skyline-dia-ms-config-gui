@@ -65,7 +65,8 @@ function option(name) {
   return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : null;
 }
 const PORT = Number(option('--port') ?? 5173);
-const PROOF = option('--proof');
+// Made absolute: its paths are typed into the form, and a stub run starts in a folder of its own.
+const PROOF = option('--proof') === null ? null : resolve(option('--proof'));
 const RUN_STUB = !process.argv.includes('--no-stub');
 const ONLY = option('--only')?.split(',') ?? null;
 const URL = `http://localhost:${PORT}/nf-skyline-dia-ms-config-gui/`;
@@ -3266,7 +3267,7 @@ async function groupH(tmp) {
     const said = [];
     for (const [path, label, phrases] of [
       [FIXED, 'Fixed modifications', [/Carbamidomethylated cysteine/, /Always written to the generated config/]],
-      [VARIABLE, 'Variable modifications', [/The default is none/, /DIA-NN, Carafe, Cascadia, or a library of your own/]],
+      [VARIABLE, 'Variable modifications', [/The default is none/, /DIA-NN, Carafe, Osprey, Cascadia, or a library of your own/]],
       [MAX, 'Maximum variable modifications per peptide', [/1 to 5/, /Not used without a variable modification/]],
       [SITE, 'DIA-NN site scoring', [/DIA-NN 2 image/, /DIA-NN 1\.8\.1, the default image/]],
       [DIGEST, 'DIA-NN FASTA digest parameters', [/--unimod4, --var-mod, --var-mods/, /Modifications section/]],
@@ -3368,7 +3369,7 @@ async function groupH(tmp) {
 // get no modification error from the form, and what the form then writes must
 // start. A config the workflow stops must be refused by the form, or repaired
 // at the load with a note, and what the form writes after a repair must start.
-// Osprey's configs are left out: this version of the builder has no Osprey.
+// Osprey's configs are not here: scripts/osprey-check.mjs loads those.
 
 const WF_ACCEPTS = [
   'diann', 'diann-v2', 'diann-v2-no-site-scoring', 'diann-library', 'diann-library-no-site-scoring',

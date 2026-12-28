@@ -68,6 +68,8 @@ branch, copy `nextflow_schema.json` across by hand and run `regen-schema`.
     │   ├── nullPolicy.ts               what `x = null` means per field (upload + draft migration)
     │   ├── modifications.ts            copy of the workflow's table of modifications, its parser,
     │   │                               and the facts its startup checks go by — see §13
+    │   ├── ospreyOptions.ts            copy of the workflow's lists of Osprey options, and of the
+    │   │                               function that reads an option string — see §14
     │   └── legacyModifications.ts      brings a config or draft from before the modification
     │                                   parameters up to date (upload + draft migration) — see §13
     ├── state/
@@ -75,9 +77,10 @@ branch, copy `nextflow_schema.json` across by hand and run `regen-schema`.
     │   └── store.ts                    Zustand store + persist middleware
     ├── validation/
     │   ├── fieldSchemas.ts             Zod schemas per widget kind
-    │   ├── crossFieldRules.ts          45 hand-authored cross-field rules (13 of them in
-    │   │                               modificationRules.ts)
+    │   ├── crossFieldRules.ts          60 hand-authored cross-field rules (14 of them in
+    │   │                               modificationRules.ts, 14 in ospreyRules.ts)
     │   ├── modificationRules.ts        the workflow's startup checks on modifications — see §13
+    │   ├── ospreyRules.ts              the workflow's startup checks of an Osprey search — see §14
     │   ├── runValidation.ts            entry point: state → ValidationReport
     │   └── types.ts
     ├── emit/
@@ -175,7 +178,21 @@ workflow's "Modifications of this run" lines with the screen. It exits
 non-zero on a disagreement. On 2026-12-25: 120 cases (seeds 20261225 and
 30), no disagreement.
 
-`scripts/visual-check.mjs` (Playwright + chromium) seeds `localStorage` for eleven
+`scripts/osprey-check.mjs` checks the Osprey work of §14 in the browser, the
+way `modifications-check.mjs` does for §13: the fields and their Osprey
+labels, every rule and the click to its field, the workflow's own
+`test-osprey-*.config` files through "Load config…", the diagram, the wizard
+branch, Edit and Apply, layout, and with `--proof` files built in the browser
+and given to stub runs. Screenshots go to `screenshots/osprey/`.
+
+`scripts/osprey-differential.mjs` is `modifications-differential.mjs` for
+Osprey: a seeded generator (`--seed`, `--count`) builds Osprey configurations
+through the UI (library source, training files, the three option strings with
+allowed and refused options, the settings with a field, modifications, vendor
+RAW), gives each to a stub run (`--proof`) and compares, by reason. A script
+of its own, so that the seeds of the other keep giving the cases on record.
+
+`scripts/visual-check.mjs` (Playwright + chromium) seeds `localStorage` for thirteen
 form-state scenarios and screenshots both tabs. Used for visual smoke-checks
 when touching the workflow graph or layout. Run `npm run dev` first, then
 `node scripts/visual-check.mjs --port 5173`. Output PNGs land in `screenshots/`
@@ -248,7 +265,8 @@ the sticky stacking context (must portal to `document.body`).
   `searchEngineIs('encyclopedia','EncyclopeDIA')`),
   `cascadia.use_gpu` / `cascadia.score_threshold` (predicate on
   `searchEngineIs('cascadia','CascaDIA','Cascadia')`),
-  `carafe.cli_options` / `carafe.use_gpu` (predicate on `carafeEnabled`),
+  `carafe.cli_options` (predicate on `carafeStepRuns`: the switch on and
+  the engine not Osprey) / `carafe.use_gpu` (predicate on `carafeEnabled`),
   `skyline.group_proteins` / `skyline.group_by_gene` /
   `skyline.protein_parsimony` (predicate on `skylineNotSkipped`), and
   `qc_report.report_format` (predicate on `qcReportNotSkipped`, paired
@@ -261,7 +279,18 @@ the sticky stacking context (must portal to `document.body`).
 - **`HIDDEN_ENUM_VALUES`** (`paramMetadata.ts`): enum values the schema has
   and the form does not offer. `EnumSelect` leaves them out, the field
   validator rejects them, and an upload does not load them (issue
-  `unsupported-value`). Only `search_engine`: `osprey` / `Osprey` (§13).
+  `unsupported-value`). Empty at present: `search_engine = 'osprey'` was
+  hidden this way until the form learned Osprey (§14). The mechanism stays
+  for the next such value.
+- **`textWhen` on `ParamMeta`**: a label, help text and group heading that
+  depend on the state, for a parameter that means something else in another
+  run. With Osprey the Carafe switch and its file fields name the files
+  Osprey tunes its prediction on (§14), and `spectral_library` and
+  `carafe.use_gpu` have Osprey's help. **Never read `meta.label`, `meta.help`
+  or `meta.group` to show or write them: call `resolveText(meta, state)`.**
+  `Field` (which also hands the resolved texts to its widget), `Section` (the
+  group headings) and the emitter's per-parameter comment do. `withOsprey({...})`
+  is the helper for the common case.
 - **`surfaceHidden` opt-in on `ParamMeta`**: deliberate exception to the
   "hidden schema params don't appear in the UI" rule. Set on a ParamMeta
   whose `path` binds to a schema entry marked `hidden: true` (the coverage
@@ -475,16 +504,18 @@ Two layers, both running on every state change:
 
 1. **Per-widget Zod schemas** (`fieldSchemas.ts`) — applied only to *visible*
    and *touched* fields. Type-shape correctness.
-2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 45 rules, each
+2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 60 rules, each
    with `id`, `severity: 'error' | 'warning'`, and a `check(state)` returning
    `null` or `{ message, fields }`. Rule IDs are stable and referenced by
    tests. Rules 20-26 are the metadata-membership rules (`metadata-*-valid`):
    they no-op unless a metadata table is loaded, then error if a selected
    value isn't a column / replicate / control-value present in it — see §12.
-   The thirteen rules of `modificationRules.ts` (`modifications-*`, the site
-   scoring warning and the three
+   The fourteen rules of `modificationRules.ts` (`modifications-*`, the site
+   scoring warning and the four
    `*-modification-options`) mirror the workflow's startup checks on
-   modifications — see §13.
+   modifications — see §13. The fourteen of `ospreyRules.ts` (`osprey-*`,
+   ten errors and four warnings) mirror its checks of an Osprey search — see
+   §14.
 
 `batch-names-valid` mirrors `normalize_batch_map()` + `validate_batch_names()`
 in the workflow's `modules/utils.nf`: surrounding whitespace is **trimmed**
@@ -497,7 +528,7 @@ workflow's rule changes, change this rule too.
 
 `vendor-raw-engine` mirrors a startup check in the workflow's `main.nf`:
 `use_vendor_raw` with EncyclopeDIA or Cascadia is an **error** (it was a
-warning until the workflow started rejecting the combination). DIA-NN and
+warning until the workflow started rejecting the combination). DIA-NN, Osprey and
 no-search (`search_engine: null`) are allowed, and the rule is silent under
 `msconvert_only`, where `msconvert-only-vendor-raw` applies instead. Keep it
 in sync with the workflow, like `batch-names-valid`.
@@ -535,7 +566,13 @@ in sync with the workflow.
 
 Rules read `state.values` whatever the visibility of the field. A rule on a
 Carafe parameter must gate on `use_carafe` and on `carafe.source`, as the
-emitter does (§4), or it reports a value that is not written.
+emitter does (§4), or it reports a value that is not written. "The Carafe
+step runs" is `carafeStepRuns` (`paramMetadata.ts`), not the switch alone:
+with Osprey the switch names training files (§14).
+
+`batch-mode-engine`: named batches need DIA-NN or Osprey (general mode), a
+PDC batch file DIA-NN. `fasta-required-when-searching` includes Osprey, which
+needs the FASTA with a library of the user's too.
 
 `runValidation(state) → ValidationReport`. The download / copy buttons
 gate on `report.isDownloadable` (no error-severity issues anywhere).
@@ -740,7 +777,24 @@ actually fire, not just top-level branches:
 - `Predict library (DIA-NN)` appears only when DIA-NN runs without a
   user library and without Carafe.
 - `Convert .blib → .dlib` and `Convert .dlib → TSV` appear when the user's
-  library file extension forces them.
+  library file extension forces them. Never with Osprey, which reads a
+  `.blib`, a `.tsv` and a `.parquet` itself.
+- **Osprey** (§14): without a library, `Predict library` (`process.osprey-predict`,
+  sublabel `Osprey`) makes `output.predicted-library` (`.blib`), which
+  `Osprey search` (`process.osprey`, one node for the four steps the workflow
+  splits the search into) is given with the prepared spectra;
+  `output.osprey-results` goes to Skyline. The search is not given the FASTA.
+  With training files (the Carafe switch on, no library):
+  `Predict training library` (`process.osprey-training-library`) →
+  `Tune prediction models` (`process.osprey-tune`, which is also given the
+  training spectra) → `Tuned models` (`output.osprey-model`) → `Predict
+  library`, on stages 3, 3.3, 3.6 and 3.8. The training input reuses
+  `input.carafe-spectra` (sublabel `Training files`); it goes through
+  msconvert unless `use_vendor_raw` is set (Carafe's always does) and is
+  never unzipped. No `process.carafe`, no empirical-library node. In the
+  code `carafe` means "the Carafe step runs" (the switch on, engine not
+  Osprey). The Panorama upload gets the result, the predicted library and
+  the tuned models.
 - `Convert library → .dlib` (`process.carafe-to-dlib`, sublabel `EncyclopeDIA`)
   appears when Carafe makes the library and the engine is EncyclopeDIA: the
   library Carafe writes for EncyclopeDIA is a table EncyclopeDIA cannot search,
@@ -808,7 +862,7 @@ Each widget is a memoized React component receiving `WidgetProps`:
 | `enum`                | `EnumSelect` (native `<select>`)                  |
 | `multi-enum`          | `MultiEnumChecks` (checkbox group)                |
 | `string-list`         | `StringListInput` (chip-style)                    |
-| `glob-regex-pair`     | virtual — pairs `*_glob` + `*_regex` mutex'd      |
+| `glob-regex-pair`     | virtual — pairs `*_glob` + `*_regex` mutex'd; a regex is written with `<glob> = null` (§14) |
 | `batch-map`           | virtual — list of `{name, paths[]}` rows          |
 | `spectra-source`      | virtual — radio for single / list / batch-map     |
 | `metadata-single`     | `MetadataSingleSelect` — select when metadata loaded, else `TextInput` |
@@ -1026,7 +1080,7 @@ that is unset or rejected (see Value coercion) is not loaded, so not touched.
 **`UploadReport` issue kinds**:
 - *Discarded* (red in the dialog): `unknown-param`, `ignored-param`,
   `type-mismatch`, `enum-mismatch`, `unsupported-value` (a value in
-  `HIDDEN_ENUM_VALUES`: `search_engine = 'osprey'`).
+  `HIDDEN_ENUM_VALUES`; none at present).
 - *Preserved* (sky-blue info): `hidden-param-preserved` — loaded into
   state and re-emitted into the params { } "preserved" sub-block.
 - *Loaded with notes* (amber): `range-violation`,
@@ -1036,7 +1090,9 @@ that is unset or rejected (see Value coercion) is not loaded, so not touched.
   inputs; the form selects one source and the emitter writes only that
   input, §4, so the note names the ones that will not be written),
   `legacy-modifications` (something an older configuration had was taken out
-  or rewritten, §13).
+  or rewritten, §13), `osprey-carafe-unused` (an Osprey configuration with
+  training files sets a parameter of the Carafe step, which the form will
+  not write, §14).
 - Plus parse-time `duplicates` (amber), `preservedOuterBlocks` (info /
   sky-blue — covers both braced blocks AND directives like
   `includeConfig`), and `ignoredTopLevelAssignments` (amber) rendered
@@ -1187,6 +1243,20 @@ the form — there is no parallel "wizard state" to keep in sync.
   paramMetadata so the toggle is mode-agnostic).
 - Cascadia hides FASTA, Library strategy, Carafe input, and Empirical
   library entirely.
+- **Osprey** (§14) hides Empirical library. On the Search engine screen an
+  engine is disabled by what was answered before (`enginesAllowed`): Bruker
+  `.d.zip` and PDC mode leave DIA-NN alone, vendor RAW read directly and named
+  batches leave DIA-NN and Osprey; an engine that is ruled out is moved to
+  DIA-NN. The Library strategy screen has three cards for Osprey: "Predict,
+  tuned on your files" (the Carafe switch, recommended), "Predict without
+  tuning", "Upload my own library", with `carafe.use_gpu` and
+  `osprey.library_params` under "Advanced prediction options". The Carafe
+  input screen is titled "Training files" (`textWhen` of a `WizardScreen`,
+  applied by `visibleWizardScreens`) and shows the file fields and
+  `osprey.training_params`, none of the Carafe step's options. The Empirical
+  library screen stays for Osprey while a value is set there (chosen for
+  another engine earlier in the walk): the form refuses it, and that screen
+  is the wizard's only place to take it back.
 - msconvert-only hides everything between Conversion-scope and
   Panorama.
 - The Modifications screen (the four fields of the form's section) comes
@@ -1207,7 +1277,7 @@ Because of that, the Vendor RAW screen surfaces demultiplex in **both**
 branches:
 
 - "Convert RAW to mzML first" — the ordinary question, in a neutral box.
-- "Feed RAW directly to DIA-NN" — same field, in a box that turns red
+- "Feed RAW directly to the search engine" (DIA-NN or Osprey) — same field, in a box that turns red
   when the value is `true`, explaining the conflict. It has to be
   answerable here: an error does not block wizard Next (it surfaces on
   Review), and `setValue` marks a path touched permanently, so a user
@@ -1421,7 +1491,7 @@ the one namespace that lives in two sections (§6), by decision. It is written
 dotted, on its own line.
 
 **The table is a hand copy** (`params/modifications.ts`, `MODIFICATION_TABLE`)
-of `modification_table()` in the workflow, without Osprey's column. With it:
+of `modification_table()` in the workflow (whether each program has a row, not its number in that program's table). With it:
 the parser (`parseModificationEntries`: `Phospho@STY` is three rows, `GlyGly`
 is `GG`), the canonical way to write a list, and the facts the checks go by,
 each read **as the generated file will state it**: `searchEngineOf` (unset is
@@ -1479,9 +1549,10 @@ silent under `msconvert_only` like the workflow:
 | `modifications-cascadia-fixed` | Cascadia without the default fixed modification |
 | `modifications-library-source` | a modification the program that makes the library cannot do (`Acetyl@Protein_N-term` with Carafe and EncyclopeDIA included) |
 | `modifications-diann-five` | more than five `--var-mod` options for a DIA-NN 1.x library prediction |
-| `diann-fasta-digest-modification-options` | a modification option in `diann.fasta_digest_params` (DIA-NN search, or Carafe makes the library) |
+| `diann-fasta-digest-modification-options` | a modification option in `diann.fasta_digest_params` (DIA-NN search, or the Carafe step runs) |
 | `diann-search-params-modification-options` | the same in `diann.search_params` (DIA-NN search), except `--mod`, which is allowed there |
-| `carafe-cli-modification-options` | `-fixMod`, `-varMod`, `-maxVar`, `-mode`, `-user_var_mods`, `-mod2mass` in `carafe.cli_options`, in the three spellings Carafe's parser takes |
+| `carafe-cli-modification-options` | `-fixMod`, `-varMod`, `-maxVar`, `-mode`, `-user_var_mods`, `-mod2mass` in `carafe.cli_options`, in the three spellings Carafe's parser takes (when the Carafe step runs) |
+| `osprey-library-params-modification-options` | `--fix-mod`, `--var-mod`, `--max-var` in `osprey.library_params`, in every Osprey search, read as Osprey reads them (`--name=value`, an underscore for a hyphen) |
 | `modifications-fixed-confirm` | downloading before an old configuration's question is answered (below) |
 
 One more rule is a **warning** and refuses nothing:
@@ -1551,14 +1622,11 @@ Carafe modification parameters the workflow removed. One function,
 - Each change is one sentence: a `legacy-modifications` upload issue, or a
   line of `migrationNotes` for a draft.
 
-**Osprey is hidden.** The schema has `search_engine = 'osprey'` and eleven
-`osprey.*` parameters. This version does not offer them (maintainer's
-decision, 2026-12-24; Osprey support is a later release of its own):
-`HIDDEN_ENUM_VALUES` for the engine, `IGNORED_PARAM_PATHS` for the
-parameters, and an upload discards both with a message. So the rules here
-have no Osprey column and `osprey.library_params` is not checked. When Osprey
-is added: its column of the table, `librarySourceOf`, the fourth option
-string, and the workflow graph.
+**Osprey** has its column in the table since 2026-12-27 (it was left out
+while the form hid Osprey): `librarySourceOf` is `'osprey'` for an Osprey
+search without a library, whatever the Carafe switch says, and
+`osprey-library-params-modification-options` refuses `--fix-mod`, `--var-mod`
+and `--max-var` in `osprey.library_params` in every Osprey search. See §14.
 
 **The workflow graph does not change**: no step was added for modifications.
 
@@ -1578,6 +1646,255 @@ for those 56 files, the script that runs one and the results are kept in
 `../nf-skyline-dia-ms-test/gui-proof/` of the umbrella directory. Two more were
 built and downloaded in a real browser (`scripts/modifications-check.mjs
 --proof`) and completed.
+
+### 14. Osprey (the workflow's fourth search engine, 2026-12)
+
+Osprey is the DIA search engine of ProteoWizard; the workflow runs it with
+`search_engine = 'osprey'`. Its side is `subworkflows/osprey/`,
+`modules/osprey.nf`, the startup checks `check_osprey_params()`,
+`check_osprey_training_params()` and `check_osprey_option_syntax()` in
+`main.nf`, `docs/source/osprey.rst`, and "Osprey branch" in
+`SPECIFICATION.md`. The form hid Osprey until 2026-12-27 (one release was
+planned for the modification parameters alone); it is offered since.
+
+**What Osprey is to the form.** A search with a FASTA (always, also with a
+library). Without `spectral_library` Osprey predicts its library; with one
+(`.blib`, DIA-NN `.tsv`, DIA-NN 2 `.parquet`) it searches that. Thermo `.raw`
+and mzML only: no Bruker input, no empirical-library search, no PDC study.
+Named batches and `use_vendor_raw` work, as with DIA-NN.
+
+**The Carafe switch names training files.** With Osprey the workflow reads
+`carafe.spectra_file` / `carafe.spectra_dir` (with its glob or regex) as the
+files Osprey tunes its own prediction models on, and the Carafe step does not
+run. The form keeps one control for one config key (maintainer's decision,
+2026-12-27): `use_carafe`, `carafe.source` and the file fields are the same
+store keys, shown under Osprey's names through `textWhen` (§1): "Tune
+Osprey's prediction on your files", "Training file", heading "Osprey
+training files". What was typed stays when the engine is changed. From that
+follows, everywhere:
+
+- **`carafeStepRuns`** (`paramMetadata.ts`: the switch on and the engine not
+  Osprey) is "Carafe runs"; `carafeEnabled` / `carafeOn` is the switch alone.
+  `workflowRunsDiann` uses the first, so an Osprey run with training files
+  shows no DIA-NN image, tolerance, digest string or site scoring field.
+- The four parameters of the Carafe step (`carafe.peptide_results_file`,
+  `carafe.carafe_fasta`, `carafe.diann_fasta`, `carafe.cli_options`) are shown
+  only when `carafeStepRuns`. The workflow stops an Osprey run with training
+  files that sets one (a `cli_options` that is not the default), and the
+  form needs no rule for that: the emitter does not write a Carafe value
+  whose field is not shown (§4), so no file of the form holds one. An upload
+  that has them says so (`osprey-carafe-unused`, an advisory issue).
+  `carafe.cli_options` is `alwaysEmit` only when `carafeStepRuns`.
+- `carafe.use_gpu` applies to every Osprey step that predicts or tunes, with
+  or without training files: it is shown when the switch is on or Osprey
+  predicts, under "Osprey: use GPU for prediction".
+- A rule on a Carafe string (`carafe-cli-modification-options`, the digest
+  string's rule, `modifications-diann-five`) goes by `carafeStepRuns`.
+  `librarySourceOf` returns `'osprey'` or `'user'` for an Osprey search,
+  never `'carafe'`.
+
+**The eleven `osprey.*` fields** are all in the "Search engine" section,
+group "Osprey", so that the file has one `osprey { }` block (§6). Common:
+`osprey.resolution`, `osprey.fragment_tolerance`, `osprey.fragment_unit`.
+Advanced: the three FDR thresholds, `osprey.fdr_level`,
+`osprey.shared_peptides`, and the three option strings.
+
+**The option strings are written only when edited** (`osprey.search_params`,
+`osprey.library_params`, `osprey.training_params`; maintainer's decision,
+2026-12-27), unlike DIA-NN's and Carafe's, which are `alwaysEmit`. A default
+that is written into every file cannot be changed in the workflow without
+stopping those files: that is how `--unimod4` came to be in every file of
+v0.1.11 (§13). `osprey.library_params` and `osprey.training_params` are shown
+in every Osprey search, also where the run does not use them (beside a
+library; without training files): the workflow checks all three strings in
+every Osprey search, and a field that hid itself would leave an error with
+nowhere to go.
+
+One consequence: **"no options" cannot be asked for.** An emptied field is
+"not set", as everywhere in the form, and the workflow's default applies.
+In the workflow `osprey.library_params = ''` is something else: Osprey's own
+digest defaults in place of the workflow's (a different library). A file
+that says so, for `library_params` or `training_params`, gets a note at the
+load (`osprey-empty-option-string`) that the line will not be written. The
+strings of DIA-NN and Carafe keep an empty value, being `alwaysEmit`.
+
+**Rules** (`validation/ospreyRules.ts`), each a startup check of the
+workflow, all silent unless the engine is Osprey and under `msconvert_only`:
+
+| Rule | Refuses |
+| --- | --- |
+| `osprey-search-params-options` | in `osprey.search_params`: an option with a field of its own (the issue names the field), an input, output or step option, a prediction, tuning or modification option |
+| `osprey-library-params-options` | in `osprey.library_params`: a search, input/output or tuning option, `--decoys-in-library` |
+| `osprey-training-params-options` | in `osprey.training_params`: anything but a tuning option |
+| `osprey-option-syntax` | in any of the three: an option Osprey does not have there, a word that belongs to no option, an option without its value |
+| `osprey-no-empirical-library` | `chromatogram_library_spectra_dir` set (the field stays on the page, as for Cascadia, so that it can be cleared) |
+| `osprey-library-format` | a `spectral_library` that is not `.blib`, `.tsv` or `.parquet` |
+| `osprey-fasta-name` | a `fasta` not named `.fasta` / `.fa` when Osprey predicts |
+| `osprey-fragment-tolerance-unit` | the tolerance without its unit, or the unit without the tolerance |
+| `osprey-training-and-library` | training files beside a `spectral_library` |
+| `osprey-training-file-type` | a `carafe.spectra_file` that is not `.raw` or `.mzML` |
+
+`osprey-option-syntax` checks a string only when the string holds no
+misplaced option (the three rules above it, and for the library string the
+modification rule of §13): the workflow reaches its syntax check of a string
+only then, and one option gets one message.
+
+Four **warnings** are the lines the workflow prints at startup and does not
+stop on (all four by the maintainer's decision, 2026-12-27):
+`osprey-instrument-assumed` (no library, no training files, and
+`osprey.library_params` without `--ms-instrument` or `--nce`: Osprey predicts
+for an Eclipse at NCE 27), `osprey-library-without-decoys` (a library and no
+`--decoys-in-library` in `osprey.search_params`), `osprey-memory-cap` (the
+cap of the generated profile under 16 GB, which the form's default of 12 GB
+is; silent when an uploaded config owns the profiles block),
+`osprey-instrument-with-training` (`--nce` or `--ms-instrument` beside
+training files). A form with Osprey, the switch off and nothing else set
+therefore shows two warnings (the instrument and the memory cap); a fresh
+form, where the switch is on, shows the memory cap and the error that asks
+for the training files. Not
+shown: the workflow's note that `--model-diagnostics` and `--fdrbench` write
+reports it does not publish.
+
+**The option lists are a hand copy** (`params/ospreyOptions.ts`) of the eight
+lists in `check_osprey_params()` and `check_osprey_option_syntax()`, for
+Osprey 26.1.1.348, with a port of the two functions that read an option
+string (`tokenizeOptions` splits as Groovy's `tokenize()` does: a no-break
+space is no separator). A new Osprey image means new options on both sides.
+
+**Not mirrored**: Bruker files found when the workflow lists a directory (the
+wizard disables Osprey for `.d.zip`; the form has no rule, as for EncyclopeDIA
+and Cascadia), and the file types in `carafe.spectra_dir`.
+
+**Upload.** An Osprey configuration loads like any other, with one
+difference in the Carafe inference (§9): with Osprey only a file parameter
+(`carafe.spectra_file`, `carafe.spectra_dir`) turns the switch on, not any
+`carafe.*` line. `carafe.use_gpu` is a setting of its own there, and the
+form writes files that set it alone; read the old way, such a file loaded
+with the switch on and no training file. The dialog's summary calls the
+switch "Osprey training files" (`UploadReport.ospreyEngine`).
+
+**Small things that came with it.** The schema's `exclusiveMinimum` (the
+three FDR thresholds and the fragment tolerance may not be 0) is carried by
+the codegen into `schemaDerived` and checked by the number field; before,
+only `minimum` and `maximum` were. `ParamMeta.clearable` gives a select a
+"(not set)" option once a value was picked (`osprey.fragment_unit` only: the
+tolerance and its unit are set together or not at all, so "neither" must be
+reachable again). `EnumSelect` shows a stored value in the schema's other
+spelling (`'Osprey'`, `'EncyclopeDIA'`) as its option; the store keeps the
+spelling of the file. `textWhen` can also replace the placeholder.
+
+**How it was checked against the workflow** (2026-12-27, workflow branch
+`osprey`, `be30054`). Nothing does this automatically; repeat it after a
+change to the rules or to the workflow's checks. The scripts are in
+`../nf-skyline-dia-ms-test/gui-proof/` of the umbrella directory (its
+`README.md`):
+
+- `compare-osprey-options.sh`: the eight lists, taken from `main.nf`, against
+  the copy (identical), and the workflow's own `check_osprey_option_syntax()`
+  (its text, in one Nextflow run) against the port on 900 generated option
+  strings, problem for problem (737 refused, 163 accepted, none read
+  differently). `compare-table.sh` compares the table of modifications,
+  Osprey's column included.
+- Stub runs of files written with `emitConfig` (`gen.mts`, `run-one.sh`,
+  `check-runs.py`; `run-one.sh` replaces the caps and cache directories of
+  the profile the form writes, so a case about that profile is run with
+  `run-own-profile.sh`): 52 Osprey settings beside the 56 of §13.
+  The 25 the form calls valid completed; the 27 it refuses were stopped, each
+  with the workflow's message for the rule that refused it; the 56 older ones
+  as before.
+- `scripts/osprey-differential.mjs`: 140 configurations built in a browser
+  (`--seed 20261227 --count 80`, and `--seed 31 --count 60 --clean 0.8`): 69
+  completed, 68 were stopped for the reason the form gave, 3 were not counted
+  (the training switch on and no file chosen); no disagreement in either
+  direction.
+- `scripts/osprey-check.mjs` in a browser, written and first run by an
+  independent subagent: 167 checks. Every Osprey rule fires, leads to its
+  field and clears; the 20 configs of the workflow's negative matrix that
+  have a rule are refused for the matching reason; nine configurations built
+  in the browser complete and five refused ones are stopped with the matching
+  message. Its first run found five defects of this work, fixed since (an FDR
+  of 0 let out; `carafe.use_gpu` alone turning the switch on at a load; the
+  capital spelling shown as `diann`; a `.dlib` placeholder; two wizard
+  texts). It also found three defects older than this work, on paths an
+  Osprey user takes, which were fixed on this branch on 2026-12-28 at the
+  maintainer's word (below). Three checks still fail, on things that were
+  left as they are (audit items R104, R103 and R102): the wizard's "Upload my own library" goes on with the
+  path left empty (as it does for DIA-NN), the label of a glob/regex pair
+  names no control, and a `carafe.spectra_dir` given as a list of
+  directories is cut to its first at a load, with a note (the field takes one
+  path; `test-osprey-training-files.config` has two). The log is in
+  `gui-proof/records/`.
+
+**The issues found are in the workflow's audit file**
+(`AUDIT-2026-04-14.md` in `nf-skyline-dia-ms`, branch `osprey`), which is the
+backlog of both repositories: R94 to R96 are the three fixed here, R97 to
+R106 the open ones named in this section, and R54 has an addition. Look
+there before taking one up.
+
+**Three older defects fixed with it** (2026-12-28, audit items R94 to R96; none is Osprey's, all were
+found by the browser check of this work):
+
+- **A regex is written with `<glob> = null` beside it.** "Use regex" on a
+  file-matching field wrote the regex alone. The workflow's globs have a
+  default (`'*.raw'`) and `get_file_regex()` stops on a glob and a regex
+  together, so every such file was stopped: the regex option had never
+  worked. `collectEntries` (step 3) now adds `<glob> = null` for each regex
+  it writes (`GLOB_REGEX_PAIRS` in `paramMetadata.ts`, from the
+  `glob-regex-pair` entries), with a comment that says why, and `mapToState`
+  reads `<glob> = null` beside a regex without a note (alone it is still
+  refused: the workflow then has neither). The store never holds the null.
+- **An emptied profile field is the default again.** A field of the generated
+  profile that was typed into and cleared keeps its key in `values`
+  (`undefined` for a number, `''` for text). `profileLiteral` took that for
+  the value: `memory: ''`, which Nextflow refuses, and for the CPUs an
+  exception in the emitter that blanked the page. `profileValue` (exported
+  from `emitConfig.ts`) reads unset, null and empty as "not set", and the
+  `osprey-memory-cap` rule reads the cap the same way.
+- **A batch is `{ name, paths }`.** Three places still read the `{ name, path }`
+  of before a batch could span directories: `inputDataCanAdvance` (the
+  wizard's Next stayed disabled for every batch map), `summarizeQuantSpectra`
+  in the graph (the spectra node showed "?"), and `factsForQuantSpectra` in
+  `lib/spectraFormat.ts` (the file types of the batches were not seen, so the
+  wizard's format guess and the graph's msconvert and unzip nodes ignored
+  them).
+
+**The second, independent review** (2026-12-28, a subagent in a browser and
+reading the change against the workflow; 42 stub runs of its own): no major
+issue in ordinary use, the rules and help texts agree with the workflow. What
+it found and what became of it: an empty Osprey option string dropped at a
+load without a note (the note above); the wizard's dead end with
+empirical-library spectra and Osprey (the screen stays, §10); the glob/regex
+radios not following a load (`GlobRegexPair` now takes its mode from the
+store while a value is there, and from the last click while both boxes are
+empty); a profile field of spaces only (read as empty); two labels that said
+Carafe for training files. **Left, and reported to the maintainer** (audit items R54, R99 and R100)**:** a value
+that fails the schema in a field of an engine that is not chosen is still
+written and stops the run (`osprey.run_fdr = 0` typed under Osprey, then the
+engine changed; `cascadia.score_threshold = 7` under DIA-NN does the same: the
+workflow's audit item R54, open by decision); `max_cpus` of 0 or a memory cap
+without a unit are let out; under `msconvert_only` the form still asks for a
+FASTA and for the training files, which the workflow does not need there.
+
+**The third review** (2026-12-28, of the fixes that followed the second): no
+major issue. Minor findings, reported to the maintainer and not fixed (a fix
+would need a review of its own; audit items R97, R98, R99, R101 and R103):
+
+- In the wizard with Osprey, taking the empirical-library value back on the
+  Empirical library screen removes that screen from the flow while it is
+  shown, and `Wizard.tsx` then falls back to the first screen. The value is
+  cleared correctly. (`Wizard.tsx` says that a `shouldShow` never depends on a
+  value edited on its own screen; this one now does.)
+- An Osprey file without a training file that sets parameters of the Carafe
+  step loads them without the `osprey-carafe-unused` note, which is gated on
+  the training switch. They are not written, and the workflow ignores them
+  there.
+- A memory cap or walltime with a space around it (` 12.GB `) is written as
+  typed and stops the run at its first task.
+- A file the form wrote, loaded again, has its profile as a preserved block:
+  the five profile fields are off the page and `osprey-memory-cap` is silent
+  (older design, §9).
+- With a glob and a regex both set (by a load only), the regex cannot be kept
+  through the radios; the preview's editor can.
 
 ## Hard rules / invariants
 
@@ -1880,6 +2197,7 @@ When you add an `alwaysEmit` field:
 | `requiredWhen` predicates            | YES     | They drive visible required markers  |
 | Metadata coverage gate               | YES     | Highest-leverage drift detector      |
 | Trickiest widgets (BatchMap, ModeToggle, GlobRegexPair, SpectraSourceRadio) | YES | Hand-tested interactions |
+| A regex with `<glob> = null`, emptied profile fields, batches as `{ name, paths }` | YES | The three fixes of §14: each pair, the load back, each of the five profile fields, the wizard's Next, the graph |
 | `computeWorkflowGraph` scenarios     | YES     | Each conditional gate has a test     |
 | Full form snapshots                  | NO      | High churn, low signal               |
 | Zustand store internals              | LIGHT   | Smoke + mode-switch + loadFromConfig |
@@ -1908,13 +2226,17 @@ When you add an `alwaysEmit` field:
 | Modification rules                   | YES     | Firing + silent per rule, the gates (msconvert_only, unused strings), every refused option |
 | `modifications.fixed = []`           | YES     | Reaches the file, round-trips, never `null`; golden `general-diann-no-fixed` |
 | Old configs (upload) and drafts (v12) | YES    | Each conversion, the question, a v0.1.11 file loaded and written back |
-| Modification picker, notice, wizard screen | YES | Ticking, entries outside the table, the two answers, Osprey not offered |
+| Modification picker, notice, wizard screen | YES | Ticking, entries outside the table, the two answers |
+| Osprey option lists and syntax port  | YES     | The lists against each other and the schema; every kind of problem in a string |
+| Osprey rules                         | YES     | Firing + silent per rule, the gate, the workflow's own stub configs as cases |
+| Osprey in the form, upload, graph, wizard | YES | The relabelled Carafe fields, what is and is not written, load-check-write-load, each graph shape, the engine cards |
+| Osprey against the real workflow     | MANUAL  | Lists, the syntax function, stub runs, the differential and browser scripts — §14 |
 | Form rules against the real workflow | MANUAL  | Stub runs of generated files in a copy of the workflow — §13 |
 | Modifications in a real browser      | MANUAL  | `scripts/modifications-check.mjs` and `-2.mjs`, with assertions |
 | Form against workflow, random cases  | MANUAL  | `scripts/modifications-differential.mjs`, seeded, stub runs |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **869 tests across 37 files**. Run `npm test` before pushing.
+Current count: **1036 tests across 42 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

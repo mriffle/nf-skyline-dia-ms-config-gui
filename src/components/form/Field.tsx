@@ -3,7 +3,12 @@
 // to the appropriate widget component.
 
 import { useId } from 'react';
-import { paramMetadataByPath, getEffectiveDefault, isAlwaysEmit } from '../../params/paramMetadata';
+import {
+  paramMetadataByPath,
+  getEffectiveDefault,
+  isAlwaysEmit,
+  resolveText,
+} from '../../params/paramMetadata';
 import { useStore } from '../../state/store';
 import { useFieldValue } from '../../hooks/useFieldValue';
 import { useValidation } from '../../hooks/useValidation';
@@ -60,8 +65,12 @@ export function Field({ path, bypassTier = false }: FieldProps) {
     ? null
     : formatDefault(getEffectiveDefault(meta));
 
+  // The label and help of this state: with Osprey the carafe.* file fields
+  // are training files. The widget is given them too (its aria-label).
+  const text = resolveText(meta, state);
+
   const widgetProps: WidgetProps = {
-    meta,
+    meta: { ...meta, label: text.label, help: text.help, placeholder: text.placeholder },
     value,
     onChange: (v) => setValue(path, v),
     required,
@@ -73,8 +82,8 @@ export function Field({ path, bypassTier = false }: FieldProps) {
     <FieldShell
       path={path}
       inputId={inputId}
-      label={meta.label}
-      help={meta.help}
+      label={text.label}
+      help={text.help}
       error={error}
       required={required}
       defaultHint={defaultHint ?? undefined}

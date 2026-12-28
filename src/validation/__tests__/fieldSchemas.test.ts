@@ -129,11 +129,33 @@ describe('validateField — enum', () => {
   });
 });
 
-describe('validateField — values the form does not offer', () => {
-  it("rejects search_engine = 'osprey': in the schema, not in this version of the builder", () => {
+describe('validateField — a bound the value must be above', () => {
+  // The schema's exclusiveMinimum: the workflow stops on 0 for these four.
+  it('refuses 0 and a negative number for the Osprey FDR thresholds, and takes 1', () => {
+    for (const path of ['osprey.run_fdr', 'osprey.experiment_fdr', 'osprey.protein_fdr']) {
+      const meta = paramMetadataByPath[path]!;
+      expect(validateField(meta, 0), path).toBe('Must be greater than 0.');
+      expect(validateField(meta, -0.5), path).toBeDefined();
+      expect(validateField(meta, 0.01), path).toBeUndefined();
+      expect(validateField(meta, 1), path).toBeUndefined();
+      expect(validateField(meta, 1.5), path).toBeDefined();
+    }
+  });
+
+  it('refuses 0 and a negative fragment tolerance', () => {
+    const meta = paramMetadataByPath['osprey.fragment_tolerance']!;
+    expect(validateField(meta, 0)).toBeDefined();
+    expect(validateField(meta, -5)).toBeDefined();
+    expect(validateField(meta, 15)).toBeUndefined();
+  });
+});
+
+describe('validateField — the search engine', () => {
+  it("accepts search_engine = 'osprey', in either spelling, and refuses a value outside the schema", () => {
     const meta = paramMetadataByPath['search_engine']!;
-    expect(validateField(meta, 'osprey')).toBeDefined();
-    expect(validateField(meta, 'Osprey')).toBeDefined();
+    expect(validateField(meta, 'osprey')).toBeUndefined();
+    expect(validateField(meta, 'Osprey')).toBeUndefined();
+    expect(validateField(meta, 'comet')).toBeDefined();
     expect(validateField(meta, 'diann')).toBeUndefined();
     expect(validateField(meta, null)).toBeUndefined();
   });

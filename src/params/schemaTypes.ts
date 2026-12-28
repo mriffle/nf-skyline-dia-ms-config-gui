@@ -17,6 +17,9 @@ export interface SchemaDerivedEntry {
   readonly hidden: boolean;
   readonly minimum?: number;
   readonly maximum?: number;
+  // A bound the value must be above (the schema's exclusiveMinimum): the
+  // Osprey FDR thresholds and fragment tolerance, which may not be 0.
+  readonly exclusiveMinimum?: number;
 }
 
 export type SchemaDerivedMap = Readonly<Record<string, SchemaDerivedEntry>>;

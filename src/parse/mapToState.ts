@@ -23,6 +23,7 @@
 //     parameters and the two old options are taken out, with a note each.
 
 import {
+  GLOB_REGEX_PAIRS,
   IGNORED_PARAM_PATHS,
   isHiddenEnumValue,
   HIDDEN_ENUM_VALUES,
@@ -93,11 +94,20 @@ export type UploadIssue =
   // the form selects `used` and does not write the others.
   | { kind: 'carafe-multiple-inputs'; paths: readonly string[]; used: string }
   // A value the schema allows and this version of the builder does not offer
-  // (search_engine = 'osprey'). The line is not loaded.
+  // (HIDDEN_ENUM_VALUES; none at present). The line is not loaded.
   | { kind: 'unsupported-value'; path: string; got: string; line: number }
   // Something an older configuration had was taken out or rewritten for the
   // workflow's modification parameters. `text` says what.
-  | { kind: 'legacy-modifications'; text: string };
+  | { kind: 'legacy-modifications'; text: string }
+  // An Osprey configuration with training files sets carafe.* parameters of
+  // the Carafe step, which does not run with Osprey. The workflow stops on
+  // them; the form has no field for them with Osprey and does not write them.
+  | { kind: 'osprey-carafe-unused'; paths: readonly string[] }
+  // `osprey.library_params = ''` (or training_params) asks for Osprey's own
+  // defaults in place of the workflow's. The form reads an empty field as
+  // "not set" and does not write it, so the workflow's default would come
+  // back without a word.
+  | { kind: 'osprey-empty-option-string'; paths: readonly string[] };
 
 export interface UploadReport {
   readonly loadedCount: number;
@@ -105,6 +115,9 @@ export interface UploadReport {
   readonly modeAmbiguous: boolean;
   readonly inferredCarafeEnabled: boolean;
   readonly inferredCarafeSource: string | null;
+  // The engine is Osprey: the Carafe switch then names the files Osprey
+  // tunes its prediction on, and the dialog says so.
+  readonly ospreyEngine: boolean;
   // Names of outer blocks (process, profiles, docker, ...) whose
   // verbatim text was preserved and will be appended to the generated
   // config after the params { } block.
@@ -468,9 +481,16 @@ function inferCarafe(
   explicitUseCarafe: boolean | undefined,
   explicitSource: string | undefined,
 ): CarafeInference {
-  const carafePresent = Object.keys(values).some(
-    (k) => k === 'carafe' || k.startsWith('carafe.'),
-  );
+  // With Osprey the switch names training files, and carafe.use_gpu is a
+  // setting of its own there: it applies to Osprey's prediction with and
+  // without them (CLAUDE.md §14). So only a file parameter turns the switch
+  // on, or a file that sets nothing but the GPU would load with the switch
+  // on and no file to go with it. The form writes such files itself.
+  const engine = values['search_engine'];
+  const osprey = typeof engine === 'string' && engine.toLowerCase().trim() === 'osprey';
+  const carafePresent = osprey
+    ? [...CARAFE_SOURCE_BY_FIELD.keys()].some((f) => carafeInputIsSet(values, f))
+    : Object.keys(values).some((k) => k === 'carafe' || k.startsWith('carafe.'));
   // Explicit `use_carafe` is authoritative if the user wrote it. Otherwise
   // infer from whether any carafe.* key is present.
   const enabled = explicitUseCarafe ?? carafePresent;
@@ -528,6 +548,13 @@ export function mapToState(
 
   let explicitUseCarafe: boolean | undefined;
   let explicitCarafeSource: string | undefined;
+
+  // The globs whose regex the file sets (see the null branch below).
+  const regexSetFor = new Set(
+    GLOB_REGEX_PAIRS.filter(([, regexPath]) =>
+      entries.some((e) => e.path === regexPath && typeof e.value === 'string' && e.value !== ''),
+    ).map(([globPath]) => globPath),
+  );
 
   for (const entry of entries) {
     if (entry.path === 'use_carafe') {
@@ -589,6 +616,11 @@ export function mapToState(
         // on values / touched (field validation, mode and Carafe inference,
         // the wizard's radios), so only search_engine keeps one.
         if (cls.kind === 'ok' && entry.value === null) {
+          // `<x>_glob = null` beside a regex is how a regex is written: the
+          // workflow's glob has a default and it takes one of the two. The
+          // form holds the regex and writes the null back itself (emitConfig),
+          // so the line is read and nothing is said about it.
+          if (regexSetFor.has(entry.path)) continue;
           const policy = nullPolicy(entry.path, cls.schema);
           if (policy === 'unset') continue;
           if (policy === 'reject') {
@@ -680,6 +712,22 @@ export function mapToState(
   touched = migrated.touched;
   for (const text of migrated.notes) issues.push({ kind: 'legacy-modifications', text });
 
+  // With Osprey the carafe.* file parameters name training files and the
+  // Carafe step does not run. Its other parameters are loaded (they come back
+  // with another engine) but are not written while the engine is Osprey, so
+  // say which ones the new file will be without.
+  const engine = values['search_engine'];
+  if (carafe.enabled && typeof engine === 'string' && engine.toLowerCase().trim() === 'osprey') {
+    const isText = (path: string): boolean => typeof values[path] === 'string' && values[path] !== '';
+    const unused = ['carafe.peptide_results_file', 'carafe.carafe_fasta', 'carafe.diann_fasta'].filter(isText);
+    if (isText('carafe.cli_options') && values['carafe.cli_options'] !== schemaDerived['carafe.cli_options']?.defaultValue) {
+      unused.push('carafe.cli_options');
+    }
+    if (unused.length > 0) issues.push({ kind: 'osprey-carafe-unused', paths: unused });
+  }
+  const emptyStrings = ['osprey.library_params', 'osprey.training_params'].filter((path) => values[path] === '');
+  if (emptyStrings.length > 0) issues.push({ kind: 'osprey-empty-option-string', paths: emptyStrings });
+
   // Outer-block preservation. Concatenate verbatim slices in source
   // order with a single blank line between them; the emitter renders a
   // banner above and trailing newline below.
@@ -700,6 +748,7 @@ export function mapToState(
     modeAmbiguous: modeInfo.ambiguous,
     inferredCarafeEnabled: carafe.enabled,
     inferredCarafeSource: carafe.source,
+    ospreyEngine: typeof engine === 'string' && engine.toLowerCase().trim() === 'osprey',
     preservedOuterBlockNames: preservedOuterBlocks.map((b) => b.name),
     issues,
   };

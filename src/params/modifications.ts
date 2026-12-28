@@ -4,8 +4,8 @@
 // modification_library_source(), modification_supported()): nothing checks
 // one against the other, so a change there is a change here.
 //
-// Osprey's column is left out: this version of the builder does not offer
-// Osprey as a search engine.
+// The columns hold whether a program has the modification, not its number in
+// that program's table: the builder writes no program options.
 
 import type { FormState } from './paramMetadata';
 import { schemaDerived } from './schemaDerived.generated';
@@ -25,6 +25,8 @@ export interface ModificationRow {
   readonly carafe: boolean;
   // Whether Cascadia's model searches it.
   readonly cascadia: boolean;
+  // Whether Osprey's library predictor has it.
+  readonly osprey: boolean;
   // What the picker calls the site.
   readonly siteLabel: string;
 }
@@ -38,6 +40,7 @@ function row(
   diannPredicts: boolean,
   carafe: boolean,
   cascadia: boolean,
+  osprey: boolean,
   siteLabel: string,
 ): ModificationRow {
   return {
@@ -50,6 +53,7 @@ function row(
     diannPredicts,
     carafe,
     cascadia,
+    osprey,
     siteLabel,
   };
 }
@@ -57,24 +61,24 @@ function row(
 // In the order of the workflow's table, which is the order of everything
 // derived from it.
 export const MODIFICATION_TABLE: readonly ModificationRow[] = [
-  row('Carbamidomethyl', 'C', 4, 57.021464, 'C', true, true, true, 'C'),
-  row('Oxidation', 'M', 35, 15.994915, 'M', true, true, true, 'M'),
-  row('Phospho', 'S', 21, 79.966331, 'S', true, true, false, 'S'),
-  row('Phospho', 'T', 21, 79.966331, 'T', true, true, false, 'T'),
-  row('Phospho', 'Y', 21, 79.966331, 'Y', true, true, false, 'Y'),
-  row('GG', 'K', 121, 114.042927, 'K', true, true, false, 'K'),
-  row('Deamidated', 'N', 7, 0.984016, 'N', true, true, true, 'N'),
-  row('Deamidated', 'Q', 7, 0.984016, 'Q', true, true, true, 'Q'),
-  row('Acetyl', 'Protein_N-term', 1, 42.010565, '*n', true, true, false, 'protein N-terminus'),
-  row('Acetyl', 'K', 1, 42.010565, 'K', false, true, false, 'K'),
-  row('Gln->pyro-Glu', 'N-term:Q', 28, -17.026549, null, false, false, false, 'Q at a peptide N-terminus'),
-  row('Glu->pyro-Glu', 'N-term:E', 27, -18.010565, null, false, false, false, 'E at a peptide N-terminus'),
-  row('Methyl', 'K', 34, 14.01565, 'K', false, false, false, 'K'),
-  row('Methyl', 'R', 34, 14.01565, 'R', false, false, false, 'R'),
-  row('Dimethyl', 'K', 36, 28.0313, 'K', false, false, false, 'K'),
-  row('Dimethyl', 'R', 36, 28.0313, 'R', false, false, false, 'R'),
-  row('Trimethyl', 'K', 37, 42.04695, 'K', false, false, false, 'K'),
-  row('Trimethyl', 'R', 37, 42.04695, 'R', false, false, false, 'R'),
+  row('Carbamidomethyl', 'C', 4, 57.021464, 'C', true, true, true, true, 'C'),
+  row('Oxidation', 'M', 35, 15.994915, 'M', true, true, true, true, 'M'),
+  row('Phospho', 'S', 21, 79.966331, 'S', true, true, false, true, 'S'),
+  row('Phospho', 'T', 21, 79.966331, 'T', true, true, false, true, 'T'),
+  row('Phospho', 'Y', 21, 79.966331, 'Y', true, true, false, true, 'Y'),
+  row('GG', 'K', 121, 114.042927, 'K', true, true, false, true, 'K'),
+  row('Deamidated', 'N', 7, 0.984016, 'N', true, true, true, true, 'N'),
+  row('Deamidated', 'Q', 7, 0.984016, 'Q', true, true, true, true, 'Q'),
+  row('Acetyl', 'Protein_N-term', 1, 42.010565, '*n', true, true, false, true, 'protein N-terminus'),
+  row('Acetyl', 'K', 1, 42.010565, 'K', false, true, false, true, 'K'),
+  row('Gln->pyro-Glu', 'N-term:Q', 28, -17.026549, null, false, false, false, true, 'Q at a peptide N-terminus'),
+  row('Glu->pyro-Glu', 'N-term:E', 27, -18.010565, null, false, false, false, true, 'E at a peptide N-terminus'),
+  row('Methyl', 'K', 34, 14.01565, 'K', false, false, false, false, 'K'),
+  row('Methyl', 'R', 34, 14.01565, 'R', false, false, false, false, 'R'),
+  row('Dimethyl', 'K', 36, 28.0313, 'K', false, false, false, false, 'K'),
+  row('Dimethyl', 'R', 36, 28.0313, 'R', false, false, false, false, 'R'),
+  row('Trimethyl', 'K', 37, 42.04695, 'K', false, false, false, false, 'K'),
+  row('Trimethyl', 'R', 37, 42.04695, 'R', false, false, false, false, 'R'),
 ];
 
 // Names that are accepted for a UniMod title.
@@ -235,6 +239,8 @@ export function carafeInputWritten(s: FormState): boolean {
 // rules), so wherever a file can leave the form this is carafeInputWritten.
 // The rules and the picker go by the switch, so that they do not name
 // another program while the user is still filling in the Carafe input.
+// With Osprey the same switch names training files and the Carafe step does
+// not run: for "Carafe runs" see carafeStepRuns in paramMetadata.ts.
 export function carafeOn(s: FormState): boolean {
   return s.values['use_carafe'] === true;
 }
@@ -243,13 +249,17 @@ export function spectralLibraryOf(s: FormState): string | null {
   return writtenString(s, 'spectral_library');
 }
 
-export type LibrarySource = 'diann' | 'carafe' | 'cascadia' | 'user';
+export type LibrarySource = 'diann' | 'carafe' | 'osprey' | 'cascadia' | 'user';
 
 // What makes the spectral library of the run, which decides whose list a
 // modification must be in.
 export function librarySourceOf(s: FormState): LibrarySource {
   const engine = searchEngineOf(s);
   if (engine === 'cascadia') return 'cascadia';
+  // Osprey predicts its own library unless it is given one, whatever the
+  // switch says: with Osprey the switch names training files, and the Carafe
+  // step does not run.
+  if (engine === 'osprey') return spectralLibraryOf(s) === null ? 'osprey' : 'user';
   if (carafeOn(s)) return 'carafe';
   if (engine === 'diann' && spectralLibraryOf(s) === null) return 'diann';
   return 'user';
@@ -258,6 +268,7 @@ export function librarySourceOf(s: FormState): LibrarySource {
 export const LIBRARY_SOURCE_PROGRAM: Readonly<Record<LibrarySource, string>> = {
   diann: "DIA-NN's library predictor",
   carafe: 'Carafe',
+  osprey: "Osprey's library predictor",
   cascadia: "Cascadia's model",
   user: 'a spectral library of your own',
 };
@@ -276,6 +287,7 @@ export function modificationSupported(
     if (r.entry === 'Acetyl@Protein_N-term' && engine === 'encyclopedia') return false;
     return r.carafe;
   }
+  if (source === 'osprey') return r.osprey;
   if (source === 'cascadia') return r.cascadia;
   return true;
 }

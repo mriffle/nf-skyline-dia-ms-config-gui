@@ -5,6 +5,29 @@ import { WizardAdvancedSection } from '../WizardAdvancedSection';
 
 export function CarafeInputScreen() {
   const state = useFormState();
+  const engine = state.values['search_engine'];
+
+  // With Osprey this screen asks for the files Osprey tunes its own
+  // prediction models on: the same fields, under their Osprey names. The
+  // Carafe step does not run, so its options are not here.
+  if (typeof engine === 'string' && engine.toLowerCase() === 'osprey') {
+    return (
+      <div className="space-y-5">
+        <p className="text-sm text-slate-600">
+          Choose the DIA files Osprey tunes its prediction models on: one
+          file, or the files of a directory. One file is usual, and it may be
+          one of the files to be quantified.
+        </p>
+        <Field path="carafe.source" />
+        <Field path="carafe.spectra_file" />
+        <Field path="carafe.spectra_dir" />
+        <Field path="carafe.spectra_files" bypassTier />
+        <WizardAdvancedSection label="Advanced tuning options">
+          <Field path="osprey.training_params" bypassTier />
+        </WizardAdvancedSection>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

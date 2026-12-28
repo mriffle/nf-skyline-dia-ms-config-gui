@@ -54,7 +54,14 @@ function EnumSelectImpl({ meta, value, onChange, disabled, required, error, inpu
       : rawOptions;
 
   // Compute display value: typed string > empty placeholder.
-  const display = typeof value === 'string' ? value : '';
+  // The schema takes some values in two spellings ('osprey' / 'Osprey') and
+  // the list offers one. A loaded value in the other spelling selects that
+  // option; the store keeps what the file had until another is picked.
+  const stored = typeof value === 'string' ? value : '';
+  const display =
+    options.some((o) => o.value === stored)
+      ? stored
+      : (options.find((o) => o.value.toLowerCase() === stored.toLowerCase())?.value ?? stored);
   const showEmpty = display === '';
 
   const handleChange = (raw: string): void => {
@@ -78,6 +85,8 @@ function EnumSelectImpl({ meta, value, onChange, disabled, required, error, inpu
         <option value="" disabled>
           --- Select ---
         </option>
+      ) : meta.clearable ? (
+        <option value="">(not set)</option>
       ) : null}
       {options.map((o) => (
         <option key={o.value} value={o.value}>

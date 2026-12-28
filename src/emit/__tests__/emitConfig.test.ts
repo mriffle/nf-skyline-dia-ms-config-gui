@@ -701,6 +701,208 @@ describe('emitConfig — Carafe values left behind are not written', () => {
   });
 });
 
+describe('emitConfig — a regex takes the place of the glob', () => {
+  // The workflow's glob has a default ('*.raw') and it stops when a glob and a
+  // regex are both set, so a regex alone in the file stopped every run.
+  const QUANT = { quant_spectra_dir: { kind: 'single', path: '/data/raw' } };
+
+  it('writes `<glob> = null` before a regex, with a comment that says why', () => {
+    const out = emit(makeState({ values: { ...QUANT, quant_spectra_regex: '^a.+\\.raw$' } }));
+    expect(out).toMatch(/\/\/ No glob: the regex chooses the files\..*\n(\s*\/\/.*\n)*\s*quant_spectra_glob = null\n\n\s*quant_spectra_regex = /);
+  });
+
+  it('does so for the empirical-library files and for the Carafe (or training) files', () => {
+    const out = emit(
+      makeState({
+        values: {
+          ...QUANT,
+          chromatogram_library_spectra_dir: '/data/narrow',
+          chromatogram_library_spectra_regex: 'n.+',
+          use_carafe: true,
+          'carafe.source': 'dir',
+          'carafe.spectra_dir': '/data/train',
+          'carafe.spectra_regex': 't.+',
+        },
+      }),
+    );
+    expect(out).toContain('chromatogram_library_spectra_glob = null');
+    expect(out).toContain('spectra_glob = null');
+    expect(out).toContain("spectra_regex = 't.+'");
+  });
+
+  it('writes no null for a glob, for nothing, or for a regex that was emptied again', () => {
+    for (const values of [
+      { ...QUANT, quant_spectra_glob: '*.mzML' },
+      QUANT,
+      { ...QUANT, quant_spectra_regex: '' },
+    ]) {
+      expect(emit(makeState({ values }))).not.toContain('= null');
+    }
+  });
+
+  it('writes neither line of the Carafe files while their field is not shown', () => {
+    const out = emit(
+      makeState({ values: { ...QUANT, use_carafe: false, 'carafe.source': 'dir', 'carafe.spectra_regex': 't.+' } }),
+    );
+    expect(out).not.toContain('spectra_regex');
+    expect(out).not.toContain('spectra_glob');
+  });
+
+  it('survives a load: the pair is read back without a note and written the same', () => {
+    const state = makeState({ values: { ...QUANT, fasta: '/db.fasta', quant_spectra_regex: '^a.+\\.raw$' } });
+    const written = emit(state);
+    const outcome = runLoadPipeline(written);
+    if (outcome.kind !== 'ok') throw new Error(outcome.kind);
+    expect(outcome.mapped.report.issues).toEqual([]);
+    expect(outcome.mapped.state.values['quant_spectra_regex']).toBe('^a.+\\.raw$');
+    expect('quant_spectra_glob' in outcome.mapped.state.values).toBe(false);
+    const pair = (text: string): string | undefined =>
+      /quant_spectra_glob = null\n\n\s*quant_spectra_regex = .*\n/.exec(text)?.[0];
+    expect(pair(written)).toBeDefined();
+    expect(pair(emit(outcome.mapped.state))).toBe(pair(written));
+  });
+
+  it('still says so when a file sets the glob to null and gives no regex', () => {
+    const outcome = runLoadPipeline("params {\n  quant_spectra_dir = '/d'\n  quant_spectra_glob = null\n}\n");
+    if (outcome.kind !== 'ok') throw new Error(outcome.kind);
+    expect(outcome.mapped.report.issues.map((i) => i.kind)).toEqual(['type-mismatch']);
+  });
+});
+
+describe('emitConfig — a profile field that was emptied again', () => {
+  // Typed into and cleared, a field keeps its key in `values`, as undefined
+  // (a number) or '' (text). Written as that the profile had `memory: ''`,
+  // which Nextflow refuses, and the CPUs could not be written at all.
+  it('is the default again, for each of the five', () => {
+    const untouched = emit(makeState());
+    const emptied = emit(
+      makeState({
+        values: {
+          max_cpus: undefined,
+          max_memory: '',
+          max_time: '',
+          mzml_cache_directory: '',
+          panorama_cache_directory: '',
+        },
+      }),
+    );
+    expect(emptied).toBe(untouched);
+    expect(emptied).toContain("process.resourceLimits = [ cpus: 8, memory: '12.GB', time: '240.h' ]");
+  });
+
+  it('reads spaces alone as empty', () => {
+    const out = emit(makeState({ values: { max_memory: '   ', max_time: ' ' } }));
+    expect(out).toContain("process.resourceLimits = [ cpus: 8, memory: '12.GB', time: '240.h' ]");
+  });
+
+  it('keeps a value that is set', () => {
+    const out = emit(makeState({ values: { max_cpus: 4, max_memory: '32.GB' } }));
+    expect(out).toContain("process.resourceLimits = [ cpus: 4, memory: '32.GB', time: '240.h' ]");
+  });
+});
+
+describe('emitConfig — Osprey', () => {
+  const OSPREY = {
+    search_engine: 'osprey',
+    fasta: '/db/human.fasta',
+    quant_spectra_dir: { kind: 'single', path: '/data/raw' },
+    quant_spectra_glob: '*.raw',
+  };
+
+  it('Osprey predicting its library: the engine, and no option string that was not edited', () => {
+    const out = emit(makeState({ values: { ...OSPREY, use_carafe: false } }));
+    checkGolden(out, 'general-osprey-predict.config');
+    expect(out).not.toContain('osprey.');
+    expect(out).not.toContain('carafe');
+    expect(out).not.toContain('diann');
+  });
+
+  it('Osprey with a training file and a GPU: the carafe.* lines are commented as training files', () => {
+    const out = emit(
+      makeState({
+        values: {
+          ...OSPREY,
+          use_carafe: true,
+          'carafe.source': 'file',
+          'carafe.spectra_file': '/data/raw/sample_05.raw',
+          'carafe.use_gpu': true,
+          'osprey.resolution': 'hram',
+          'osprey.fragment_tolerance': 15,
+          'osprey.fragment_unit': 'ppm',
+          'osprey.training_params': '--tf rt --cor 0.9',
+        },
+      }),
+    );
+    checkGolden(out, 'general-osprey-training.config');
+    expect(out).toContain('// Training file — A single .raw or .mzML file');
+    expect(out).toContain("spectra_file = '/data/raw/sample_05.raw'");
+    expect(out).toContain('use_gpu = true');
+    // The Carafe step does not run: its option string is not written, as it
+    // is for a Carafe run.
+    expect(out).not.toContain('cli_options');
+    expect(out).not.toContain('Carafe: single spectra file');
+  });
+
+  it('Osprey with a library of the user\'s: one osprey block for its settings', () => {
+    const out = emit(
+      makeState({
+        values: {
+          ...OSPREY,
+          use_carafe: false,
+          spectral_library: '/lib/library.parquet',
+          'osprey.search_params': '--decoys-in-library',
+          'osprey.run_fdr': 0.05,
+          'osprey.fdr_level': 'both',
+        },
+      }),
+    );
+    checkGolden(out, 'general-osprey-library.config');
+    expect(out.match(/osprey \{/g)).toHaveLength(1);
+  });
+
+  it('does not write the parameters of the Carafe step, which does not run with Osprey', () => {
+    const values = {
+      ...OSPREY,
+      use_carafe: true,
+      'carafe.source': 'file',
+      'carafe.spectra_file': '/data/raw/sample_05.raw',
+      'carafe.peptide_results_file': '/r/report.tsv',
+      'carafe.carafe_fasta': '/db/other.fasta',
+      'carafe.diann_fasta': '/db/third.fasta',
+      'carafe.cli_options': '-cor 0.9',
+    };
+    const out = emit(makeState({ values }));
+    for (const name of ['peptide_results_file', 'carafe_fasta', 'diann_fasta', 'cli_options']) {
+      expect(out, name).not.toContain(name);
+    }
+    // With another engine the same values are written again.
+    const diann = emit(makeState({ values: { ...values, search_engine: 'diann' } }));
+    for (const name of ['peptide_results_file', 'carafe_fasta', 'diann_fasta', 'cli_options']) {
+      expect(diann, name).toContain(name);
+    }
+  });
+
+  it('writes carafe.use_gpu without training files when Osprey predicts, and not beside a library', () => {
+    const predicts = emit(makeState({ values: { ...OSPREY, use_carafe: false, 'carafe.use_gpu': true } }));
+    expect(predicts).toContain('carafe.use_gpu = true');
+    expect(predicts).toContain('// Osprey: use GPU for prediction');
+    const library = emit(
+      makeState({ values: { ...OSPREY, use_carafe: false, 'carafe.use_gpu': true, spectral_library: '/l.blib' } }),
+    );
+    expect(library).not.toContain('use_gpu');
+  });
+
+  it('does not show DIA-NN settings for an Osprey run with training files', () => {
+    const out = emit(
+      makeState({
+        values: { ...OSPREY, use_carafe: true, 'carafe.source': 'file', 'carafe.spectra_file': '/d/a.raw' },
+      }),
+    );
+    expect(out).not.toContain('fasta_digest_params');
+    expect(out).not.toContain('search_params');
+  });
+});
+
 describe('emitConfig — hidden / unmodeled preserved params', () => {
   // Touched paths that have no direct ParamMeta and no virtual-parent
   // fallback (typically hidden infra params like images.*) emit at the

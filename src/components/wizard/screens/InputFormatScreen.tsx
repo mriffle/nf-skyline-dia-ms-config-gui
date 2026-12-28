@@ -60,13 +60,13 @@ export function InputFormatScreen() {
             value: 'raw',
             label: 'Thermo .raw',
             description:
-              'Vendor RAW from Thermo instruments. Will be converted to mzML by msconvert, unless you choose to feed RAW directly to DIA-NN on the next screen.',
+              'Vendor RAW from Thermo instruments. Will be converted to mzML by msconvert, unless you choose to feed RAW directly to the search engine (DIA-NN or Osprey) on the next screen.',
           },
           {
             value: 'dzip',
             label: 'Bruker .d.zip',
             description:
-              'Zipped Bruker .d directories. Extracted by the workflow; not msconverted. DIA-NN reads .d directly. (EncyclopeDIA and Cascadia do not accept .d.zip.)',
+              'Zipped Bruker .d directories. Extracted by the workflow; not msconverted. DIA-NN reads .d directly. (EncyclopeDIA, Cascadia and Osprey do not accept .d.zip.)',
           },
           {
             value: 'mzml',

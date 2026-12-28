@@ -9,14 +9,13 @@
 //
 // Not mirrored, because they cannot be: the checks of a Skyline template of
 // the user's, which the workflow makes from the template's contents after
-// the search (SKYLINE_ADD_LIB); and Osprey, which this version does not offer.
+// the search (SKYLINE_ADD_LIB).
 
 import type { FormState } from '../params/paramMetadata';
-import { getEffectiveDefault, paramMetadataByPath } from '../params/paramMetadata';
+import { carafeStepRuns, getEffectiveDefault, paramMetadataByPath } from '../params/paramMetadata';
 import {
   DEFAULT_FIXED_ENTRY,
   LIBRARY_SOURCE_PROGRAM,
-  carafeOn,
   diannImageOf,
   diannIsVersion2,
   diannVersionText,
@@ -192,6 +191,9 @@ const ruleLibrarySource: CrossFieldRule = {
         message += ' It can do Acetyl@Protein_N-term for a DIA-NN search only, not for EncyclopeDIA.';
       }
       message += ' With Carafe off, a library of your own may hold any modification of the list.';
+    } else if (source === 'osprey') {
+      message +=
+        ', and in this configuration it predicts the spectral library. A library of your own may hold any modification of the list.';
     } else {
       message += ', which cannot be told what to search.';
     }
@@ -265,6 +267,12 @@ const DIANN_OPTIONS: Readonly<Record<string, boolean>> = {
   '--mod-no-scoring': true,
 };
 
+const OSPREY_OPTIONS: Readonly<Record<string, boolean>> = {
+  '--fix-mod': true,
+  '--var-mod': true,
+  '--max-var': true,
+};
+
 const CARAFE_OPTIONS: Readonly<Record<string, boolean>> = {
   '-fixMod': true,
   '-varMod': true,
@@ -287,7 +295,7 @@ function optionRule(
   id: string,
   path: string,
   label: string,
-  program: 'DIA-NN' | 'Carafe',
+  program: 'DIA-NN' | 'Carafe' | 'Osprey',
   options: Readonly<Record<string, boolean>>,
   used: (s: FormState) => boolean,
 ): CrossFieldRule {
@@ -304,6 +312,13 @@ function optionRule(
         tokens = tokens
           .map((t) => (t.includes('=') ? t.slice(0, t.indexOf('=')) : t))
           .map((t) => (t.startsWith('--') ? t.slice(1) : t));
+      }
+      if (program === 'Osprey') {
+        // Osprey reads --name=value as --name, and an underscore in a long
+        // option as a hyphen.
+        tokens = tokens
+          .map((t) => (t.includes('=') ? t.slice(0, t.indexOf('=')) : t))
+          .map((t) => (t.startsWith('--') ? t.replace(/_/g, '-') : t));
       }
       const found = Object.keys(options).filter((o) => tokens.includes(o));
       if (found.length === 0) return null;
@@ -329,7 +344,9 @@ const ruleDigestOptions = optionRule(
   // --mod only declares a name to DIA-NN; it is allowed in the search
   // parameters and nowhere else.
   { ...DIANN_OPTIONS, '--mod': false },
-  (s) => searchEngineOf(s) === 'diann' || carafeOn(s),
+  // Not for an Osprey run with training files: the Carafe step, and the
+  // DIA-NN search before it, do not run there.
+  (s) => searchEngineOf(s) === 'diann' || carafeStepRuns(s),
 );
 
 const ruleSearchOptions = optionRule(
@@ -347,7 +364,18 @@ const ruleCarafeOptions = optionRule(
   'Carafe CLI options',
   'Carafe',
   CARAFE_OPTIONS,
-  carafeOn,
+  carafeStepRuns,
+);
+
+// In every Osprey search, whether or not Osprey predicts: the workflow
+// checks the string of a program the run has.
+const ruleOspreyLibraryOptions = optionRule(
+  'osprey-library-params-modification-options',
+  'osprey.library_params',
+  'Osprey library prediction options',
+  'Osprey',
+  OSPREY_OPTIONS,
+  (s) => searchEngineOf(s) === 'osprey',
 );
 
 // An older configuration may have meant "no fixed modification"
@@ -412,5 +440,6 @@ export const modificationRules: readonly CrossFieldRule[] = [
   ruleDigestOptions,
   ruleSearchOptions,
   ruleCarafeOptions,
+  ruleOspreyLibraryOptions,
   ruleSiteScoringNeedsDiann2,
 ];

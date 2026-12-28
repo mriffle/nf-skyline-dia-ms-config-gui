@@ -140,6 +140,38 @@ const scenarios = [
     tab: 'graph',
   },
   {
+    name: '06c-osprey-training',
+    desc: 'Osprey tuning its prediction on a training file',
+    seed: envelope({
+      mode: 'general',
+      values: {
+        use_carafe: true,
+        search_engine: 'osprey',
+        'carafe.source': 'file',
+        'carafe.spectra_file': '/data/wide/sample_05.raw',
+        fasta: '/db/human.fasta',
+        quant_spectra_dir: { kind: 'single', path: '/data/wide' },
+        quant_spectra_glob: '*.raw',
+      },
+    }),
+    tab: 'graph',
+  },
+  {
+    name: '06d-osprey-library',
+    desc: 'Osprey searching a library of the user',
+    seed: envelope({
+      mode: 'general',
+      values: {
+        use_carafe: false,
+        search_engine: 'osprey',
+        spectral_library: '/lib/library.blib',
+        fasta: '/db/human.fasta',
+        quant_spectra_dir: { kind: 'single', path: '/data/wide.mzML' },
+      },
+    }),
+    tab: 'graph',
+  },
+  {
     name: '07-msconvert-only',
     desc: 'msconvert_only=true — only spectra prep nodes active',
     seed: envelope({

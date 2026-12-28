@@ -15,7 +15,7 @@ export const sections: readonly Section[] = [
     id: 'essentials',
     title: 'Essentials',
     blurb:
-      'Background protein database used by the search engines. Required for DIA-NN and EncyclopeDIA; Cascadia generates its own.',
+      'Background protein database used by the search engines. Required for DIA-NN, EncyclopeDIA and Osprey; Cascadia generates its own.',
   },
   {
     id: 'input-general',
@@ -33,19 +33,19 @@ export const sections: readonly Section[] = [
     id: 'search',
     title: 'Search engine',
     blurb:
-      'Search-engine selection (EncyclopeDIA, DIA-NN, Cascadia, or none) plus engine-specific parameters.',
+      'Search-engine selection (EncyclopeDIA, DIA-NN, Cascadia, Osprey, or none) plus engine-specific parameters.',
   },
   {
     id: 'library',
     title: 'Spectral library',
     blurb:
-      'Either a user-supplied spectral library or an optional Carafe library-generation step performed before search.',
+      'Either a user-supplied spectral library or an optional Carafe library-generation step performed before search. With Osprey, the files it tunes its own library prediction on.',
   },
   {
     id: 'modifications',
     title: 'Modifications',
     blurb:
-      'Fixed and variable modifications, stated once for every program of the run: the workflow writes the options of DIA-NN, Carafe and Skyline from them.',
+      'Fixed and variable modifications, stated once for every program of the run: the workflow writes the options of DIA-NN, Carafe, Osprey and Skyline from them.',
   },
   {
     id: 'fasta-skyline',

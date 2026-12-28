@@ -18,8 +18,10 @@
 
 import type { FormState, ParamMeta, SectionId } from '../params/paramMetadata';
 import {
+  GLOB_REGEX_PAIRS,
   paramMetadata,
   paramMetadataByPath,
+  resolveText,
   getEffectiveDefault,
   isAlwaysEmit,
   hasPreservedProfilesBlock,
@@ -303,6 +305,17 @@ function collectEntries(state: FormState): OrderedEntry[] {
     consider(meta.path, rawValue, false);
   }
 
+  // 3. A regex takes the place of the glob, and the workflow's glob has a
+  // default ('*.raw') and may not be set beside a regex: the run would stop
+  // with "can be set, but not both". So a regex that is written gets
+  // `<glob> = null` before it. (A glob typed beside the regex is written as
+  // it is; the glob-xor-regex rules refuse that state.)
+  for (const [globPath, regexPath] of GLOB_REGEX_PAIRS) {
+    if (!seenPaths.has(regexPath) || seenPaths.has(globPath)) continue;
+    seenPaths.add(globPath);
+    entries.push({ path: globPath, value: null, order: infoForPath(globPath).order });
+  }
+
   entries.sort((a, b) => {
     if (a.order !== b.order) return a.order - b.order;
     return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
@@ -383,8 +396,11 @@ function renderSectionBanner(section: Section, level: number): string[] {
   return [bar, titleLine, bar, ...blurbLines];
 }
 
-function renderParamComment(meta: ParamMeta, level: number): string[] {
-  const text = `${meta.label} — ${meta.help}`;
+// The label and help are the ones the form shows in this state (resolveText):
+// with Osprey a carafe.* file parameter is a training file.
+function renderParamComment(meta: ParamMeta, level: number, state: FormState): string[] {
+  const { label, help } = resolveText(meta, state);
+  const text = `${label} — ${help}`;
   return wrapCommentLines(text, level);
 }
 
@@ -406,46 +422,55 @@ function renderLeafLines(
   displayName: string,
   value: unknown,
   level: number,
+  state: FormState,
 ): string[] {
   const meta = paramMetadataByPath[metaPath];
-  const comment = meta ? renderParamComment(meta, level) : [];
+  let comment = meta ? renderParamComment(meta, level, state) : [];
+  // The glob that a regex takes the place of (collectEntries, step 3).
+  if (value === null && GLOB_REGEX_PAIRS.some(([globPath]) => globPath === metaPath)) {
+    comment = wrapCommentLines(
+      "No glob: the regex chooses the files. The workflow's glob has a default, and it takes a glob or a regex, not both.",
+      level,
+    );
+  }
   return [...comment, renderAssignment(displayName, value, level)];
 }
 
-function renderNodes(nodes: readonly TreeNode[], level: number): string[] {
+function renderNodes(nodes: readonly TreeNode[], level: number, state: FormState): string[] {
   const ordered = [...nodes].sort((a, b) => a.order - b.order);
   const out: string[] = [];
   for (let i = 0; i < ordered.length; i++) {
     if (i > 0) out.push('');
-    out.push(...renderNode(ordered[i]!, level));
+    out.push(...renderNode(ordered[i]!, level, state));
   }
   return out;
 }
 
-function renderNode(node: TreeNode, level: number): string[] {
+function renderNode(node: TreeNode, level: number, state: FormState): string[] {
   if (node.kind === 'leaf') {
     const tail = node.path.split('.').pop()!;
-    return renderLeafLines(node.path, tail, node.value, level);
+    return renderLeafLines(node.path, tail, node.value, level, state);
   }
-  return renderBranch(node, level);
+  return renderBranch(node, level, state);
 }
 
 function renderBranch(
   branch: Extract<TreeNode, { kind: 'branch' }>,
   level: number,
+  state: FormState,
 ): string[] {
   const children = branch.children;
   if (children.length === 1) {
     const child = children[0]!;
     if (child.kind === 'leaf') {
       const dotted = `${branch.name}.${child.path.split('.').pop()!}`;
-      return renderLeafLines(child.path, dotted, child.value, level);
+      return renderLeafLines(child.path, dotted, child.value, level, state);
     }
-    const inner = renderBranch(child, level);
+    const inner = renderBranch(child, level, state);
     return inner.map((line) => prependNamespace(line, branch.name, level));
   }
   const prefix = INDENT.repeat(level);
-  const inner = renderNodes(children, level + 1);
+  const inner = renderNodes(children, level + 1, state);
   return [`${prefix}${branch.name} {`, ...inner, `${prefix}}`];
 }
 
@@ -487,22 +512,28 @@ export function emitConfig(state: FormState, options?: EmitOptions): string {
   const all = collectEntries(state);
   const grouped = groupBySection(all);
   const empty = grouped.sectionGroups.length === 0 && grouped.preservedEntries.length === 0;
-  const paramsBody = empty ? 'params { }' : renderParamsBlock(grouped);
+  const paramsBody = empty ? 'params { }' : renderParamsBlock(grouped, state);
 
   return `${head}\n${paramsBody}\n${renderProfilesBlock(state)}${renderPreservedOuterBlocks(state.preservedOuterText)}`;
 }
 
 // Effective Groovy literal for a profile-bound param: the user's value if
 // set, otherwise the field's effective default.
-function profileLiteral(state: FormState, path: string): string {
+// The value of a field of the generated profile: what the user set, else the
+// default. A field that was typed into and emptied again is not set: its key
+// stays in `values` as undefined or '' (spaces count as empty), and written as that it would be
+// `memory: ''`, which Nextflow refuses (or, for the CPUs, nothing that can be
+// written at all).
+export function profileValue(state: FormState, path: string): unknown {
+  const set = state.values[path];
+  const blank = set === undefined || set === null || (typeof set === 'string' && set.trim() === '');
+  if (!blank) return set;
   const meta = paramMetadataByPath[path];
-  const raw =
-    path in state.values
-      ? state.values[path]
-      : meta
-        ? getEffectiveDefault(meta)
-        : undefined;
-  return toGroovyLiteral(raw, 0, path);
+  return meta ? getEffectiveDefault(meta) : undefined;
+}
+
+function profileLiteral(state: FormState, path: string): string {
+  return toGroovyLiteral(profileValue(state, path), 0, path);
 }
 
 // Always-emitted `standard` execution profile, built from the resource/cache
@@ -550,7 +581,7 @@ function renderProfilesBlock(state: FormState): string {
   return `\n${lines.join('\n')}\n`;
 }
 
-function renderParamsBlock(grouped: GroupedEntries): string {
+function renderParamsBlock(grouped: GroupedEntries, state: FormState): string {
   const bodyLines: string[] = [];
   for (let i = 0; i < grouped.sectionGroups.length; i++) {
     if (i > 0) bodyLines.push('');
@@ -559,7 +590,7 @@ function renderParamsBlock(grouped: GroupedEntries): string {
     const topNodes = freezeTree(tree);
     bodyLines.push(...renderSectionBanner(section, 1));
     bodyLines.push('');
-    bodyLines.push(...renderNodes(topNodes, 1));
+    bodyLines.push(...renderNodes(topNodes, 1, state));
   }
   if (grouped.preservedEntries.length > 0) {
     if (grouped.sectionGroups.length > 0) bodyLines.push('');
@@ -567,7 +598,7 @@ function renderParamsBlock(grouped: GroupedEntries): string {
     bodyLines.push('');
     const tree = buildNamespaceTree(grouped.preservedEntries);
     const topNodes = freezeTree(tree);
-    bodyLines.push(...renderNodes(topNodes, 1));
+    bodyLines.push(...renderNodes(topNodes, 1, state));
   }
   return `params {\n${bodyLines.join('\n')}\n}`;
 }

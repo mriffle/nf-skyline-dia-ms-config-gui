@@ -283,34 +283,61 @@ describe('mapToState — modifications', () => {
   });
 });
 
-describe('mapToState — Osprey, which this version does not offer', () => {
-  it("does not load search_engine = 'osprey', in either spelling", () => {
+describe('mapToState — Osprey', () => {
+  it("loads search_engine = 'osprey', in either spelling", () => {
     for (const engine of ['osprey', 'Osprey']) {
       const r = mapToState([e('search_engine', engine, 4), e('fasta', '/db.fasta')]);
-      expect('search_engine' in r.state.values).toBe(false);
-      expect(findIssue(r.report.issues, 'unsupported-value')).toEqual({
-        kind: 'unsupported-value',
-        path: 'search_engine',
-        got: engine,
-        line: 4,
-      });
+      expect(r.state.values['search_engine']).toBe(engine);
+      expect(r.report.issues).toEqual([]);
     }
   });
 
-  it('discards the osprey.* parameters as ignored', () => {
+  it('loads the osprey.* parameters into their fields', () => {
     const r = mapToState([
+      e('search_engine', 'osprey'),
       e('osprey.resolution', 'hram'),
       e('osprey.library_params', '--enzyme 1'),
       e('osprey.run_fdr', 0.01),
     ]);
-    expect(issueKinds(r.report.issues)).toEqual(['ignored-param', 'ignored-param', 'ignored-param']);
-    expect(Object.keys(r.state.values).filter((k) => k.startsWith('osprey'))).toEqual([]);
+    expect(r.report.issues).toEqual([]);
+    expect(r.state.values['osprey.resolution']).toBe('hram');
+    expect(r.state.values['osprey.library_params']).toBe('--enzyme 1');
+    expect(r.state.values['osprey.run_fdr']).toBe(0.01);
+    expect(r.state.touched['osprey.library_params']).toBe(true);
   });
 
-  it('does not list Osprey among the allowed values of another mismatch', () => {
+  it('reads a carafe.* file parameter as the training switch, as for Carafe', () => {
+    const r = mapToState([
+      e('search_engine', 'osprey'),
+      e('fasta', '/db.fasta'),
+      e('carafe.spectra_file', '/data/a.raw'),
+    ]);
+    expect(r.state.values['use_carafe']).toBe(true);
+    expect(r.state.values['carafe.source']).toBe('file');
+    expect(r.state.values['carafe.spectra_file']).toBe('/data/a.raw');
+  });
+
+  it('leaves the training switch off for an Osprey configuration without one', () => {
+    const r = mapToState([e('search_engine', 'osprey'), e('fasta', '/db.fasta')]);
+    expect(r.state.values['use_carafe']).toBe(false);
+  });
+
+  it('does not turn the switch on for carafe.use_gpu alone: with Osprey it is a setting of its own', () => {
+    const r = mapToState([e('search_engine', 'osprey'), e('fasta', '/db.fasta'), e('carafe.use_gpu', true)]);
+    expect(r.state.values['use_carafe']).toBe(false);
+    expect(r.state.values['carafe.use_gpu']).toBe(true);
+    expect(r.report.inferredCarafeEnabled).toBe(false);
+    expect(r.report.ospreyEngine).toBe(true);
+    // With another engine any carafe.* line still means Carafe, as before.
+    const diann = mapToState([e('search_engine', 'diann'), e('fasta', '/db.fasta'), e('carafe.use_gpu', true)]);
+    expect(diann.state.values['use_carafe']).toBe(true);
+    expect(diann.report.ospreyEngine).toBe(false);
+  });
+
+  it('lists Osprey among the allowed values of a mismatch', () => {
     const r = mapToState([e('search_engine', 'comet')]);
     const issue = findIssue(r.report.issues, 'enum-mismatch');
-    expect(issue!.allowed).not.toContain('osprey');
+    expect(issue!.allowed).toContain('osprey');
     expect(issue!.allowed).toContain('diann');
   });
 });

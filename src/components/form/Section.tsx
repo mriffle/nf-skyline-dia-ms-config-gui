@@ -3,7 +3,7 @@
 // visibility or by tier.
 
 import { Fragment } from 'react';
-import { paramMetadata, type ParamMeta } from '../../params/paramMetadata';
+import { paramMetadata, resolveText, type ParamMeta } from '../../params/paramMetadata';
 import type { Section as SectionDef } from '../../params/sections';
 import { useStore } from '../../state/store';
 import { useFormState } from '../../hooks/useValidation';
@@ -29,12 +29,15 @@ export function Section({ section }: SectionProps) {
 
   // Group by `group` (or null/undefined) preserving original metadata order.
   const groups: { group: string | undefined; items: ParamMeta[] }[] = [];
+  // The group is the one of this state (resolveText): with Osprey the
+  // Carafe input fields are headed as its training files.
   for (const f of visible) {
+    const group = resolveText(f, state).group;
     const last = groups[groups.length - 1];
-    if (last && last.group === f.group) {
+    if (last && last.group === group) {
       last.items.push(f);
     } else {
-      groups.push({ group: f.group, items: [f] });
+      groups.push({ group, items: [f] });
     }
   }
 
