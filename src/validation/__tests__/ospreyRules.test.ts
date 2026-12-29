@@ -128,29 +128,29 @@ describe('osprey-search-params-options', () => {
     expect(issue?.fields).toEqual(['osprey.search_params']);
   });
 
-  it('names the field of an option that has one (test-osprey-search-params-run-fdr)', () => {
+  it('names the field of an option that has one (test-osprey-search-params-threads)', () => {
     const issue = check('osprey-search-params-options', { ...OSPREY, 'osprey.search_params': '--run-fdr 0.05' });
     expect(issue?.message).toContain('--run-fdr');
     expect(issue?.fields).toEqual(['osprey.search_params', 'osprey.run_fdr']);
   });
 
-  it('sends a prediction option to the library options (test-osprey-search-params-library-option)', () => {
+  it('sends a prediction option to the library options (test-osprey-search-params-threads)', () => {
     const issue = check('osprey-search-params-options', { ...OSPREY, 'osprey.search_params': '--miss-c 2' });
     expect(issue?.message).toContain('--miss-c: put it in the Osprey library prediction options');
     expect(issue?.fields).toContain('osprey.library_params');
   });
 
-  it('sends a tuning option to the tuning options (test-osprey-search-params-training-option)', () => {
+  it('sends a tuning option to the tuning options (test-osprey-search-params-threads)', () => {
     const issue = check('osprey-search-params-options', { ...TRAINING, 'osprey.search_params': '--cor 0.8' });
     expect(issue?.message).toContain('--cor: put it in the Osprey tuning options');
   });
 
-  it('sends a modification option to the Modifications section (test-osprey-search-params-modification-option)', () => {
+  it('sends a modification option to the Modifications section (test-osprey-search-params-threads)', () => {
     const issue = check('osprey-search-params-options', { ...OSPREY, 'osprey.search_params': '--var-mod 2' });
     expect(issue?.message).toContain('--var-mod: use the Modifications section');
   });
 
-  it('refuses --keep-scores-parquet (test-osprey-search-params-keep-scores) and says what to use for --demux', () => {
+  it('refuses --keep-scores-parquet (test-osprey-search-params-threads) and says what to use for --demux', () => {
     expect(firing({ ...OSPREY, 'osprey.search_params': '--keep-scores-parquet' })).toEqual([
       'osprey-search-params-options',
     ]);
@@ -326,7 +326,7 @@ describe('what the other rules say about an Osprey run', () => {
     );
   });
 
-  it('may read vendor RAW directly, but not with demultiplexing (test-osprey-vendor-raw-demultiplex)', () => {
+  it('may read vendor RAW directly, but not with demultiplexing (test-vendor-raw-demultiplex)', () => {
     expect(allErrors({ ...OSPREY, use_vendor_raw: true, 'msconvert.do_demultiplex': true })).toEqual(['vendor-raw-demultiplex']);
   });
 
@@ -336,7 +336,7 @@ describe('what the other rules say about an Osprey run', () => {
     );
   });
 
-  it('does not check the strings of the Carafe step, which does not run (test-modifications-osprey-training-digest-string)', () => {
+  it('does not check the strings of the Carafe step, which does not run (test-modifications-osprey)', () => {
     expect(
       allErrors({
         ...TRAINING,
@@ -346,7 +346,7 @@ describe('what the other rules say about an Osprey run', () => {
     ).toEqual([]);
   });
 
-  it('takes the modifications Osprey can predict, and refuses the others (test-modifications-osprey, -unsupported, -library)', () => {
+  it('takes the modifications Osprey can predict, and refuses the others (test-modifications-osprey and -unsupported, test-osprey-library)', () => {
     expect(
       allErrors({
         ...TRAINING,

@@ -1705,25 +1705,31 @@ function sameEntries(a, b) {
 
 // What the form must say for each config of the workflow's negative matrix.
 const REFUSED_BY = {
-  'test-osprey-search-params-threads.config': /The Osprey search parameters hold options that cannot be set there.*--threads: the workflow passes it itself/,
-  'test-osprey-search-params-run-fdr.config': /--run-fdr: use the field of that setting instead\./,
-  'test-osprey-search-params-library-option.config': /--miss-c: put it in the Osprey library prediction options\./,
-  'test-osprey-search-params-training-option.config': /--cor: put it in the Osprey tuning options\./,
+  // One option of every kind that may not be there: one message must send each to its place.
+  'test-osprey-search-params-threads.config': new RegExp(
+    [
+      'The Osprey search parameters hold options that cannot be set there',
+      '--threads, --keep-scores-parquet: the workflow passes them itself, or they would break the hand-off',
+      '--run-fdr: use the field of that setting instead\\.',
+      '--miss-c: put it in the Osprey library prediction options\\.',
+      '--cor: put it in the Osprey tuning options\\.',
+      '--var-mod: use the Modifications section\\.',
+    ]
+      .map((part) => `(?=.*${part})`)
+      .join(''),
+    's',
+  ),
   'test-osprey-training-params-library-option.config': /--miss-c cannot be set in the Osprey tuning options/,
   'test-osprey-search-params-unknown-option.config': /Osprey search parameters: --no-prefliter is not an Osprey option that can be set there/,
-  'test-osprey-search-params-keep-scores.config': /--keep-scores-parquet: the workflow passes it itself, or it would break the hand-off/,
   'test-osprey-library-params-stray-word.config': /Osprey library prediction options: max-length belongs to no option \(Osprey would ignore it\)/,
   'test-osprey-fasta-name.config': /Osprey predicts a library only from a FASTA whose name ends in \.fasta or \.fa/,
   'test-osprey-library-params-device.config': /--device cannot be set in the Osprey library prediction options/,
-  'test-osprey-search-params-modification-option.config': /--var-mod: use the Modifications section\./,
   'test-osprey-training-and-library.config': /training files and a spectral library of your own cannot be combined/,
   'test-osprey-training-dzip.config': /The Osprey training file must be a \.raw or \.mzML file/,
   'test-osprey-fragment-tolerance-no-unit.config': /Set the Osprey fragment tolerance and its unit together, or neither: the unit is missing/,
   'test-osprey-chromatogram-library.config': /Osprey has no empirical-library search/,
   'test-osprey-library-dlib.config': /Osprey reads a \.blib, a DIA-NN \.tsv or a DIA-NN 2 \.parquet library/,
-  'test-osprey-vendor-raw-demultiplex.config': /Demultiplexing requires msconvert, but reading vendor RAW directly skips it/,
   'test-modifications-osprey-unsupported.config': /Osprey's library predictor cannot do Methyl@K/,
-  'test-modifications-osprey-library-option.config': /--fix-mod, --var-mod, --max-var cannot be set in the Osprey library prediction options/,
   'test-modifications-osprey-library-option-spelling.config': /--fix-mod, --var-mod, --max-var cannot be set in the Osprey library prediction options/,
 };
 
@@ -1731,7 +1737,7 @@ const REFUSED_BY = {
 const REWRITTEN = {
   // The migration of old configurations takes --unimod4 out of the digest
   // string (CLAUDE.md §13); with Osprey the string is not used at all.
-  'test-modifications-osprey-training-digest-string.config': ['diann.fasta_digest_params'],
+  'test-modifications-osprey.config': ['diann.fasta_digest_params'],
 };
 
 // The positive and the negative matrix of push-stub-run.yml.
@@ -1760,7 +1766,7 @@ async function group4() {
   const resources = join(PROOF, 'wf', 'test-resources');
   const { positive, negative } = readMatrix(readFileSync(join(PROOF, 'wf', '.github', 'workflows', 'push-stub-run.yml'), 'utf8'));
   const configs = readdirSync(resources).filter((f) => /^test-osprey-.*\.config$|^test-osprey\.config$|^test-modifications-osprey.*\.config$/.test(f)).sort();
-  must(configs.length >= 30, `only ${configs.length} Osprey configs in ${resources}`);
+  must(configs.length >= 25, `only ${configs.length} Osprey configs in ${resources}`);
   const roundTrips = [];
   let n = 0;
 

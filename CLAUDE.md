@@ -159,9 +159,9 @@ its `setup.sh` builds it from git and its `README.md` says how to use it. It
 is not in this repository.
 
 `scripts/modifications-check-2.mjs` is a second, independent round over the
-same work (187 checks, nine minutes with its stub runs): the engines
+same work (174 checks, nine minutes with its stub runs): the engines
 and library sources the first does not drive, every rule in the browser, the
-workflow's own `test-modifications-*.config` files loaded into the form and
+workflow's own configs with modification parameters loaded into the form and
 compared with what the workflow does with them, drafts of older versions and
 damaged ones, keyboard use, and layout at 768, 1024 and 1280 px. Same
 `--proof`; `--released-port <port>` compares with a dev server of the last
@@ -1824,7 +1824,8 @@ change to the rules or to the workflow's checks. The scripts are in
   (the training switch on and no file chosen); no disagreement in either
   direction.
 - `scripts/osprey-check.mjs` in a browser, written and first run by an
-  independent subagent: 167 checks. Every Osprey rule fires, leads to its
+  independent subagent: 167 checks (154 since 2026-12-29, when the workflow
+  merged some of the test configs it loads). Every Osprey rule fires, leads to its
   field and clears; the 20 configs of the workflow's negative matrix that
   have a rule are refused for the matching reason; nine configurations built
   in the browser complete and five refused ones are stopped with the matching

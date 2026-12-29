@@ -3373,22 +3373,20 @@ async function groupH(tmp) {
 
 const WF_ACCEPTS = [
   'diann', 'diann-v2', 'diann-v2-no-site-scoring', 'diann-library', 'diann-library-no-site-scoring',
-  'carafe', 'carafe-v2', 'carafe-encyclopedia', 'cascadia', 'no-search', 'encyclopedia-library',
-  'carbamidomethyl-variable', 'skyline-skip', 'msconvert-only', 'unused-strings', 'diann-five-variable',
+  'carafe', 'carafe-v2', 'carafe-encyclopedia', 'no-search', 'encyclopedia-library', 'skyline-skip',
   'diann-v2-six-variable', 'diann-library-six-variable', 'template-library-fixed-none',
-  'template-predicted-fixed-none', 'variable-null',
-].map((n) => `test-modifications-${n}`);
+  'template-predicted-fixed-none',
+].map((n) => `test-modifications-${n}`)
+  // Two configs with modification parameters that are not named for them.
+  .concat('test-cascadia', 'test-msconvert-only-local');
 const WF_STOPS = [
   ...[
-    'syntax', 'unknown-name', 'unknown-site', 'diann-unsupported', 'carafe-unsupported',
-    'carafe-encyclopedia-acetyl', 'cascadia-unsupported', 'cascadia-acetyl', 'cascadia-fixed', 'fixed-null',
-    'fixed-other', 'fixed-and-variable', 'same-mass', 'same-mass-nterm', 'same-mass-nterm-k',
-    'trimethyl-blib-diann', 'trimethyl-blib-encyclopedia', 'pyro-glu-e-blib-diann', 'pyro-glu-e-blib-encyclopedia',
-    'max-variable', 'diann-six-variable', 'diann-digest-option', 'diann-digest-option-carafe',
-    'diann-search-option', 'carafe-cli-option', 'carafe-cli-option-encyclopedia',
+    'syntax', 'unknown-name', 'diann-unsupported', 'carafe-unsupported', 'carafe-encyclopedia-acetyl',
+    'cascadia-unsupported', 'cascadia-fixed', 'fixed-null', 'fixed-other', 'fixed-and-variable', 'same-mass',
+    'pyro-glu-e-blib-diann', 'pyro-glu-e-blib-encyclopedia', 'diann-six-variable', 'diann-digest-option',
+    'diann-digest-option-carafe', 'diann-search-option', 'carafe-cli-option',
   ].map((n) => `test-modifications-${n}`),
   'test-carafe-removed-include-oxidized-methionine',
-  'test-carafe-removed-include-phosphorylation',
   'test-carafe-removed-max-mod-option',
 ];
 
@@ -3407,7 +3405,12 @@ async function groupX(tmp) {
         job.error = new Error(`${path} is not there`);
         continue;
       }
-      const source = (await readFile(path, 'utf8')).replaceAll("'test-resources/", `'${resources}/`).replaceAll('"test-resources/', `"${resources}/`);
+      // Two of the configs end a line with `;`, which the form's parser refuses by
+      // design (CLAUDE.md §9). That is not what is checked here, so it is taken out.
+      const source = (await readFile(path, 'utf8'))
+        .replaceAll("'test-resources/", `'${resources}/`)
+        .replaceAll('"test-resources/', `"${resources}/`)
+        .replace(/;(?=[ \t]*(\/\/.*)?$)/gm, '');
       const copy = join(tmp, `${name}.config`);
       await writeFile(copy, source);
       const page = await open();
@@ -3528,7 +3531,7 @@ async function groupX(tmp) {
       // not checked. The form reads any carafe.* line as "Carafe on", asks for
       // the Carafe input, and reports the option that the workflow would stop on
       // once that input is given.
-      if (job.name === 'test-modifications-unused-strings') {
+      if (job.name === 'test-modifications-encyclopedia-library') {
         must(ours.length === 1 && /-varMod cannot be set in the Carafe CLI options/.test(ours[0]), `expected the one Carafe option error, got: ${ours.join(' | ') || 'none'}`);
         must(others.some((t) => /Pick a Carafe input source/.test(t)), `expected "Pick a Carafe input source" beside it, got: ${others.join(' | ') || 'none'}`);
         const original = job.original ? await job.original : null;

@@ -184,8 +184,8 @@ describe('an Osprey configuration the workflow stops', () => {
     ['test-osprey-chromatogram-library', "chromatogram_library_spectra_dir = '/data/narrow-window'", 'osprey-no-empirical-library'],
     ['test-osprey-library-dlib', "spectral_library = '/data/test.dlib'", 'osprey-library-format'],
     [
-      'test-modifications-osprey-library-option',
-      "osprey.library_params = '--enzyme 1 --miss-c 1 --fix-mod 1 --var-mod 2,7,8,9 --max-var 2'",
+      'test-modifications-osprey-library-option-spelling',
+      "osprey.library_params = '--enzyme 1 --miss-c 1 --fix_mod=1 --var-mod=2,7,8,9 --max_var 2'",
       'osprey-library-params-modification-options',
     ],
     ['test-modifications-osprey-unsupported', "modifications.variable = ['Oxidation@M', 'Methyl@K']", 'modifications-library-source'],
