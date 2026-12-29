@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../parseConfig';
+import { checkWellFormedness } from '../wellFormedness';
 import type { ParsedEntry } from '../types';
 
 function entryMap(entries: readonly ParsedEntry[]): Record<string, unknown> {
@@ -144,6 +145,54 @@ describe('parseConfig — semicolons', () => {
     const r = parseConfig(`${block}\nparams { fasta = '/a'; }\n`);
     expect(r.preservedOuterBlocks.map((b) => b.text)).toEqual([block]);
     expect(r.entries.map((e) => e.path)).toEqual(['fasta']);
+  });
+});
+
+// Groovy in a block outside params { } that the parser does not model. A brace in
+// it was once taken for the end of the block: the block was cut there and the rest
+// of the file dropped, params { } too when that came later, without a word
+// (audit item R108 of the workflow).
+describe('parseConfig — outer blocks are kept whole, whatever is in them', () => {
+  const PARAMS = "params {\n    fasta = '/a'\n    email = 'b'\n}";
+  const NEXT = 'executor {\n    queueSize = 5\n}';
+  const inside: ReadonlyArray<readonly [string, string]> = [
+    ['a quoted selector', "withName: 'DIANN_FIRST_PASS' {\n        cpus = 4\n    }"],
+    ['a double-quoted selector', 'withLabel: "big" { cpus = 4 }'],
+    ['a selector with a pattern', "withName: '~A|B' { cpus = 4 }"],
+    ['a plain selector', 'withName:X { cpus = 4 }'],
+    ['a closure', 'memory = { 4.GB * task.attempt }'],
+    ['a closure in a selector', "withName: 'X' {\n        memory = { task.attempt > 1 ? 8.GB : 4.GB }\n    }"],
+    ['a closure in a closure', "errorStrategy = { task.attempt < 3 ? { 'retry' }() : 'finish' }"],
+    ['a closure in a map', "publishDir = [ path: { \"${params.out}/x\" }, mode: 'copy' ]"],
+    ['an if', 'if (params.x) { cpus = 2 } else { cpus = 3 }'],
+    ['a brace in a string', "beforeScript = 'x() { echo; '"],
+  ];
+
+  it.each(inside)('%s', (_name, statement) => {
+    const process = `process {\n    ${statement}\n    maxForks = 1\n}`;
+    const profiles = `profiles {\n    mine {\n        ${process}\n    }\n}`;
+    for (const block of [process, profiles]) {
+      for (const parts of [[block, NEXT, PARAMS], [PARAMS, block, NEXT], [block, PARAMS, NEXT]]) {
+        const source = parts.join('\n\n');
+        expect(checkWellFormedness(source).issues).toEqual([]);
+        const r = parseConfig(source);
+        expect(r.entries.map((e) => e.path)).toEqual(['fasta', 'email']);
+        expect(r.preservedOuterBlocks.map((b) => b.text)).toEqual([block, NEXT]);
+      }
+    }
+  });
+
+  it('a closure as a top-level value does not end the file', () => {
+    const r = parseConfig(`process.memory = { 4.GB * task.attempt }\n${PARAMS}\n${NEXT}`);
+    expect(r.entries).toHaveLength(2);
+    expect(r.preservedOuterBlocks.map((b) => b.text)).toEqual([NEXT]);
+    expect(r.ignoredTopLevelAssignments.map((a) => a.name)).toEqual(['process.memory']);
+  });
+
+  it('inside params { } the same things are still refused', () => {
+    for (const statement of ['a = { 1 }', "withName: 'X' { a = 1 }", 'a = [1, { 2 }]']) {
+      expect(checkWellFormedness(`params {\n  ${statement}\n  b = 1\n}`).isWellFormed).toBe(false);
+    }
   });
 });
 

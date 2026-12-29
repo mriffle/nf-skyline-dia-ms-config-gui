@@ -918,7 +918,11 @@ the user with a half-loaded form and no signal that anything was lost.
 - `groovyParser.ts` — recursive-descent parser into a small AST of
   `block`, `assignment`, and `directive` nodes. Error recovery: every
   parse failure pushes a `ParseError` and resyncs at the next IDENT /
-  RBRACE / EOF. Distinguishes list literals (`[1,2,3]`) from map
+  RBRACE / EOF. **A block ends at the brace that matches its opening one**,
+  counted over the tokens before parsing (`matchBraces`), never at the first
+  brace the recovery meets: outer blocks hold Groovy we don't model (quoted
+  selectors, closures), and until 2026-12-29 one of those cut the block and
+  dropped the rest of the file without a word (audit item R108). Distinguishes list literals (`[1,2,3]`) from map
   literals (`['k':'v']`) by lookahead on `KEY ':' `. `directive` is
   the Nextflow method-call form (`includeConfig 'path'`) — whitelisted
   by name in `FILE_SCOPE_DIRECTIVES` so typos like `fasta '/db'` still
@@ -2256,7 +2260,7 @@ When you add an `alwaysEmit` field:
 | Form against workflow, random cases  | MANUAL  | `scripts/modifications-differential.mjs`, seeded, stub runs |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **1048 tests across 42 files**. Run `npm test` before pushing.
+Current count: **1060 tests across 42 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

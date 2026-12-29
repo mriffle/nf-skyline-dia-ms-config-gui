@@ -6,6 +6,13 @@
 // and tries to advance to the next plausible sync point (an identifier,
 // a closing brace, or EOF) so we don't bail on the first typo and lose
 // the rest of the file.
+//
+// Where a block ends is not left to that recovery: it is the brace that
+// matches its opening one, found by counting before anything is parsed.
+// Blocks outside params { } hold Groovy this parser does not model
+// (`withName: 'X' { … }`, `memory = { 4.GB * task.attempt }`), and a brace
+// inside one that was mistaken for the end of the block cut the block there
+// and dropped the rest of the file.
 
 import type { ParsedValue, ParseError } from './types';
 import type { Token } from './groovyLexer';
@@ -60,6 +67,7 @@ export interface ParseAstResult {
 
 export function parseTokens(tokens: readonly Token[]): ParseAstResult {
   const errors: ParseError[] = [];
+  const closing = matchBraces(tokens);
   let pos = 0;
 
   function peek(offset = 0): Token {
@@ -80,12 +88,18 @@ export function parseTokens(tokens: readonly Token[]): ParseAstResult {
     errors.push({ message, line: t.line, col: t.col });
   }
 
+  // Steps over one token, or over everything up to the matching brace when it
+  // is an opening one.
+  function skip(): void {
+    pos = (closing.get(pos) ?? pos) + 1;
+  }
+
   // Skip tokens until we land on something we can resume parsing from.
   function recover(): void {
     while (true) {
       const k = peek().kind;
       if (k === 'IDENT' || k === 'RBRACE' || k === 'EOF') return;
-      pos++;
+      skip();
     }
   }
 
@@ -122,7 +136,8 @@ export function parseTokens(tokens: readonly Token[]): ParseAstResult {
         return parseListOrMap();
       default:
         err(`Expected a value, got ${t.kind}`, t);
-        if (t.kind !== 'EOF') consume();
+        // A closure is stepped over whole; a closing brace is the block's.
+        if (t.kind !== 'EOF' && t.kind !== 'RBRACE') skip();
         return null;
     }
   }
@@ -217,7 +232,7 @@ export function parseTokens(tokens: readonly Token[]): ParseAstResult {
     const start = peek();
     if (start.kind !== 'IDENT') {
       err(`Expected a name, got ${start.kind}`, start);
-      if (start.kind !== 'EOF') consume();
+      if (start.kind !== 'EOF') skip();
       return null;
     }
     const segments = parseDottedName();
@@ -234,18 +249,20 @@ export function parseTokens(tokens: readonly Token[]): ParseAstResult {
       };
     }
     if (next.kind === 'LBRACE') {
+      const end = closing.get(pos);
       consume();
-      const body = parseBody();
+      const body = parseBody(end);
       let endOffset: number;
-      if (peek().kind !== 'RBRACE') {
+      if (end === undefined) {
         err(`Expected '}' to close block '${segments.join('.')}'`, start);
         // Fall back to the last consumed token's offset so we don't
         // produce nonsensical end positions for malformed blocks.
         const last = tokens[Math.max(0, pos - 1)];
         endOffset = last !== undefined ? last.offset + last.text.length : start.offset;
       } else {
-        const closing = consume();
-        endOffset = closing.offset + closing.text.length;
+        pos = end;
+        const brace = consume();
+        endOffset = brace.offset + brace.text.length;
       }
       return {
         kind: 'block',
@@ -287,9 +304,11 @@ export function parseTokens(tokens: readonly Token[]): ParseAstResult {
     return null;
   }
 
-  function parseBody(): AstNode[] {
+  // Parses up to the token at `end`, the closing brace of the block (or to the
+  // end of the file, for the file itself and for a block that is not closed).
+  function parseBody(end: number = tokens.length): AstNode[] {
     const out: AstNode[] = [];
-    while (peek().kind !== 'RBRACE' && peek().kind !== 'EOF') {
+    while (pos < end && peek().kind !== 'EOF') {
       const before = pos;
       const node = parseNode();
       if (node) {
@@ -309,4 +328,19 @@ export function parseTokens(tokens: readonly Token[]): ParseAstResult {
 
   const top = parseBody();
   return { nodes: top, errors };
+}
+
+// The index of the closing brace for each opening one, by token index. An
+// opening brace without a partner is not in the map.
+function matchBraces(tokens: readonly Token[]): ReadonlyMap<number, number> {
+  const pairs = new Map<number, number>();
+  const open: number[] = [];
+  tokens.forEach((t, i) => {
+    if (t.kind === 'LBRACE') open.push(i);
+    if (t.kind === 'RBRACE') {
+      const start = open.pop();
+      if (start !== undefined) pairs.set(start, i);
+    }
+  });
+  return pairs;
 }
