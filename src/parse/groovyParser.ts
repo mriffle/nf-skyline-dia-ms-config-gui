@@ -294,6 +294,10 @@ export function parseTokens(tokens: readonly Token[]): ParseAstResult {
       const node = parseNode();
       if (node) {
         out.push(node);
+        // Groovy may end a statement with `;`, as the workflow's example
+        // configuration did until 2026. Accepted after a statement only,
+        // which is where every Nextflow version takes it.
+        while (peek().kind === 'SEMI') consume();
       } else {
         // Guarantee progress even when parseNode bails without advancing.
         if (pos === before) pos++;

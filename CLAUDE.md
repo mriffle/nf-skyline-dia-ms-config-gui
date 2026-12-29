@@ -910,7 +910,9 @@ the user with a half-loaded form and no signal that anything was lost.
 - `groovyLexer.ts` — tokenizer for the Groovy subset we accept (single,
   double, and triple-quoted strings with `\\ \' \" \n \r \t \b \f \0`
   escapes; integers, decimals, scientific notation, `_` digit
-  separators, type suffixes `L G F D I`; `// /* */` comments).
+  separators, type suffixes `L G F D I`; `// /* */` comments; `;`,
+  which the parser takes after a statement and nowhere else, as Nextflow
+  does: the workflow's example configuration ended lines with it until 2026).
   Rejects GString interpolation (`${...}`) — there's no way to
   evaluate it statically.
 - `groovyParser.ts` — recursive-descent parser into a small AST of
@@ -948,7 +950,7 @@ the user with a half-loaded form and no signal that anything was lost.
   Groovy / Nextflow grammar (Nextflow selectors `withName:NAME { … }`
   / `withLabel:LABEL { … }`, dotted reference values like
   `params.max_cpus`, GString interpolation `"${params.outdir}/x"`,
-  closures, operators, semicolons). We don't model any of that, so we
+  closures, operators). We don't model any of that, so we
   don't get to call it "malformed". The scope is computed by walking
   the parsed AST for a `params` block (two-pass top-level-first, same
   strategy as `parseConfig.findParamsBlock`) and using its line range
@@ -1889,8 +1891,9 @@ that fails the schema in a field of an engine that is not chosen is still
 written and stops the run (`osprey.run_fdr = 0` typed under Osprey, then the
 engine changed; `cascadia.score_threshold = 7` under DIA-NN does the same: the
 workflow's audit item R54, open by decision); `max_cpus` of 0 or a memory cap
-without a unit are let out; under `msconvert_only` the form still asks for a
-FASTA and for the training files, which the workflow does not need there.
+without a unit are let out; under `msconvert_only` the form still asks for
+the training files, which the workflow does not need there (it asked for a
+FASTA and a spectral library too, until 2026-12-29).
 
 **The third review** (2026-12-28, of the fixes that followed the second): no
 major issue. Minor findings, reported to the maintainer and not fixed (a fix
@@ -2253,7 +2256,7 @@ When you add an `alwaysEmit` field:
 | Form against workflow, random cases  | MANUAL  | `scripts/modifications-differential.mjs`, seeded, stub runs |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **1036 tests across 42 files**. Run `npm test` before pushing.
+Current count: **1048 tests across 42 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

@@ -297,6 +297,23 @@ describe('checkWellFormedness — token / grammar errors', () => {
 // Aggregation: many errors in one file
 // ---------------------------------------------------------------------------
 
+describe('checkWellFormedness — semicolons', () => {
+  it('accepts one after a statement', () => {
+    const source = "params {\n    use_vendor_raw = true;   // note\n    fasta = '/a'; email = 'b'\n}";
+    expect(checkWellFormedness(source).issues).toEqual([]);
+  });
+
+  // Nextflow stops on each of these too (25.10.4 and 26.04.6).
+  it.each([
+    ['in place of a value', 'params {\n  fasta = ;\n  email = 1\n}', 2],
+    ['in place of a comma', "params {\n  quant_spectra_dir = ['/a'; '/b']\n}", 2],
+  ])('refuses one %s', (_name, source, line) => {
+    const r = checkWellFormedness(source);
+    expect(r.isWellFormed).toBe(false);
+    expect(r.issues[0]?.line).toBe(line);
+  });
+});
+
 describe('checkWellFormedness — multiple issues', () => {
   it('reports each independent error in a file with several', () => {
     const source = [

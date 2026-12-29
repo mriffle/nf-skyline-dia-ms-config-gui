@@ -51,6 +51,14 @@ describe('requiredWhen predicates', () => {
     expect(meta.requiredWhen?.(makeState('general', { search_engine: 'cascadia' }))).toBe(false);
   });
 
+  it('fasta and spectral_library: not required under msconvert_only', () => {
+    for (const search_engine of ['diann', 'encyclopedia', 'osprey', null]) {
+      const state = makeState('general', { search_engine, msconvert_only: true });
+      expect(findMeta('fasta').requiredWhen?.(state)).toBe(false);
+      expect(findMeta('spectral_library').requiredWhen?.(state)).toBe(false);
+    }
+  });
+
   it('carafe.source: required only when Carafe is enabled', () => {
     const meta = findMeta('carafe.source');
     expect(meta.requiredWhen?.(makeState('general', { use_carafe: true }))).toBe(true);

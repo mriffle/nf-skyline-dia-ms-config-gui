@@ -177,6 +177,11 @@ export const NULL_VALUED_PARAM_PATHS: ReadonlySet<string> = new Set(['search_eng
 const inGeneral = (s: FormState) => s.mode === 'general';
 const inPdc = (s: FormState) => s.mode === 'pdc';
 
+// Conversion only: no search runs, so none of its inputs is required.
+function msconvertOnly(s: FormState): boolean {
+  return s.values['msconvert_only'] === true;
+}
+
 function searchEngineIs(...engines: readonly string[]) {
   const set = new Set(engines.map((e) => e.toLowerCase()));
   return (s: FormState) => {
@@ -270,7 +275,8 @@ export const paramMetadata: readonly ParamMeta[] = [
     tier: 'common',
     widget: 'file-or-url',
     placeholder: '/path/to/proteins.fasta',
-    requiredWhen: searchEngineIs('diann', 'encyclopedia', 'osprey'),
+    requiredWhen: (s) =>
+      !msconvertOnly(s) && searchEngineIs('diann', 'encyclopedia', 'osprey')(s),
   },
 
   // =====================================================================
@@ -753,8 +759,9 @@ export const paramMetadata: readonly ParamMeta[] = [
       help: 'A spectral library for Osprey to search: a .blib, a DIA-NN .tsv library or a DIA-NN 2 .parquet library. Leave empty to have Osprey predict a library from the FASTA, which is the recommended way: for a library without decoys Osprey makes the decoys itself, and more false matches then pass its FDR thresholds.',
     }),
     requiredWhen: (s) =>
-      s.values['search_engine'] === null ||
-      (searchEngineIs('encyclopedia')(s) && !carafeEnabled(s)),
+      !msconvertOnly(s) &&
+      (s.values['search_engine'] === null ||
+        (searchEngineIs('encyclopedia')(s) && !carafeEnabled(s))),
   },
   {
     path: 'use_carafe',

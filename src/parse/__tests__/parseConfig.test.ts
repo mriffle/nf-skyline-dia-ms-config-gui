@@ -108,6 +108,45 @@ describe('parseConfig — assignments and blocks', () => {
   });
 });
 
+describe('parseConfig — semicolons', () => {
+  const read = (source: string) => {
+    const r = parseConfig(source);
+    expect(r.errors).toEqual([]);
+    return Object.fromEntries(r.entries.map((e) => [e.path, e.value]));
+  };
+
+  it('takes one after a statement: before a comment, doubled, after a list or a block', () => {
+    expect(
+      read(
+        [
+          'params {',
+          '    msconvert.do_demultiplex = true;          // whether to demultiplex',
+          "    fasta = '/db;1.fasta';;",
+          "    quant_spectra_dir = ['/a', '/b'];",
+          '    pdc { n_raw_files = 3; };',
+          '}',
+        ].join('\n'),
+      ),
+    ).toEqual({
+      'msconvert.do_demultiplex': true,
+      fasta: '/db;1.fasta',
+      quant_spectra_dir: ['/a', '/b'],
+      'pdc.n_raw_files': 3,
+    });
+  });
+
+  it('takes one between two statements on a line', () => {
+    expect(read("params { fasta = '/a'; email = 'b' }")).toEqual({ fasta: '/a', email: 'b' });
+  });
+
+  it('keeps an outer block that has them as it is', () => {
+    const block = "process {\n    cpus = 2;\n    withName:X { memory = '4 GB'; }\n}";
+    const r = parseConfig(`${block}\nparams { fasta = '/a'; }\n`);
+    expect(r.preservedOuterBlocks.map((b) => b.text)).toEqual([block]);
+    expect(r.entries.map((e) => e.path)).toEqual(['fasta']);
+  });
+});
+
 describe('parseConfig — collection values', () => {
   it('parses an empty list', () => {
     const r = parseConfig(`params { x = [] }`);

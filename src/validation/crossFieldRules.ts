@@ -330,10 +330,14 @@ const ruleCarafePdcNFilesBound: CrossFieldRule = {
 };
 
 // 10. no-search-requires-library
+// This rule and the next two ask for the inputs of a search or a document. Under
+// msconvert_only the workflow converts the files and ends before it reads any
+// of them, so nothing is asked for.
 const ruleNoSearchRequiresLibrary: CrossFieldRule = {
   id: 'no-search-requires-library',
   severity: 'error',
   check: (s) => {
+    if (s.values['msconvert_only'] === true) return null;
     if (s.values['search_engine'] !== null) return null;
     const libSet = isNonEmptyString(s.values['spectral_library']);
     const skylineSkipped = s.values['skyline.skip'] === true;
@@ -353,6 +357,7 @@ const ruleFastaRequiredWhenSearching: CrossFieldRule = {
   id: 'fasta-required-when-searching',
   severity: 'error',
   check: (s) => {
+    if (s.values['msconvert_only'] === true) return null;
     const engine = s.values['search_engine'];
     // Osprey needs it whether or not a spectral library is given.
     const wantsFasta =
@@ -375,6 +380,7 @@ const ruleEncyclopediaRequiresLibrary: CrossFieldRule = {
   id: 'encyclopedia-requires-library',
   severity: 'error',
   check: (s) => {
+    if (s.values['msconvert_only'] === true) return null;
     const engine = s.values['search_engine'];
     if (engine !== 'encyclopedia' && engine !== 'EncyclopeDIA') return null;
     const libSet = isNonEmptyString(s.values['spectral_library']);

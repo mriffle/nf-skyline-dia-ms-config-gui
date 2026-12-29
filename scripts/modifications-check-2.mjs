@@ -3405,12 +3405,7 @@ async function groupX(tmp) {
         job.error = new Error(`${path} is not there`);
         continue;
       }
-      // Two of the configs end a line with `;`, which the form's parser refuses by
-      // design (CLAUDE.md §9). That is not what is checked here, so it is taken out.
-      const source = (await readFile(path, 'utf8'))
-        .replaceAll("'test-resources/", `'${resources}/`)
-        .replaceAll('"test-resources/', `"${resources}/`)
-        .replace(/;(?=[ \t]*(\/\/.*)?$)/gm, '');
+      const source = (await readFile(path, 'utf8')).replaceAll("'test-resources/", `'${resources}/`).replaceAll('"test-resources/', `"${resources}/`);
       const copy = join(tmp, `${name}.config`);
       await writeFile(copy, source);
       const page = await open();

@@ -44,6 +44,27 @@ describe('runValidation — baseline empty / minimal states', () => {
   });
 });
 
+describe('runValidation — conversion only', () => {
+  // The workflow converts the files and ends, whatever the engine is set to.
+  it.each([['diann'], ['encyclopedia'], ['cascadia'], ['osprey'], [null]])(
+    'needs no FASTA and no library with search_engine = %s',
+    (search_engine) => {
+      const values = {
+        quant_spectra_dir: { kind: 'single', path: '/data/wide' },
+        'qc_report.report_format': ['html'],
+        search_engine,
+        fasta: '',
+        spectral_library: '',
+      };
+      const report = runValidation(makeState({ values: { ...values, msconvert_only: true } }));
+      expect(report.crossFieldIssues.filter((i) => i.severity === 'error')).toEqual([]);
+      expect(report.isDownloadable).toBe(true);
+      // Without it every engine but Cascadia lacks an input.
+      expect(runValidation(makeState({ values })).isDownloadable).toBe(search_engine === 'cascadia');
+    },
+  );
+});
+
 describe('runValidation — minimal-valid general-mode DIA-NN', () => {
   it('passes', () => {
     const state = makeState({

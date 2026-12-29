@@ -23,7 +23,8 @@
 //
 //   SCOPED to the `params { }` block (NOT enforced in outer blocks):
 //     * GString interpolation `${...}` inside double-quoted strings.
-//     * Unexpected characters (e.g. `@`, operators, semicolons).
+//     * Unexpected characters (e.g. `@`, operators), and a `;`
+//       anywhere but after a statement.
 //     * Invalid number literals.
 //     * Any error reported by the parser (missing `=` / `{`, expected-value
 //       with the wrong token kind, lists / maps not properly closed,

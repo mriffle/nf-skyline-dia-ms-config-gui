@@ -22,6 +22,7 @@ export type TokenKind =
   | 'EQ'
   | 'COLON'
   | 'COMMA'
+  | 'SEMI'
   | 'DOT'
   | 'EOF';
 
@@ -387,6 +388,10 @@ export function lex(source: string): LexResult {
         continue;
       case ',':
         pushTok('COMMA', ',', startLine, startCol, startIdx);
+        advance();
+        continue;
+      case ';':
+        pushTok('SEMI', ';', startLine, startCol, startIdx);
         advance();
         continue;
       default:
