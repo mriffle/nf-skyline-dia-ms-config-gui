@@ -7,7 +7,8 @@
 // here (CLAUDE.md §14 says how the two were compared).
 //
 // The modification options in osprey.library_params are the business of
-// modificationRules.ts, as they are check_modifications()'s in the workflow.
+// modificationRules.ts, and those that say which peptides to predict that of
+// digestionRules.ts, as they are check_modifications()'s in the workflow.
 //
 // Not mirrored: the four carafe.* parameters that stop an Osprey run with
 // training files (peptide_results_file, carafe_fasta, diann_fasta, a changed
@@ -17,12 +18,10 @@
 // files.
 
 import type { FormState } from '../params/paramMetadata';
-import {
-  getEffectiveDefault,
-  hasPreservedProfilesBlock,
-  paramMetadataByPath,
-} from '../params/paramMetadata';
+import { hasPreservedProfilesBlock } from '../params/paramMetadata';
 import { carafeOn, searchEngineOf, spectralLibraryOf } from '../params/modifications';
+import { DIGESTION_OPTIONS } from '../params/digestion';
+import { optionStringOf } from '../params/optionStrings';
 import { profileValue } from '../emit/emitConfig';
 import {
   OSPREY_IO_AND_STEPS,
@@ -41,6 +40,7 @@ const SEARCH = 'osprey.search_params';
 const LIBRARY = 'osprey.library_params';
 const TRAINING = 'osprey.training_params';
 const DECOYS = '--decoys-in-library';
+const DIGESTION = Object.keys(DIGESTION_OPTIONS.Osprey);
 
 const SEARCH_LABEL = 'Osprey search parameters';
 const LIBRARY_LABEL = 'Osprey library prediction options';
@@ -49,15 +49,6 @@ const TRAINING_LABEL = 'Osprey tuning options';
 // An Osprey search: the gate of every check here.
 const checked = (s: FormState): boolean =>
   searchEngineOf(s) === 'osprey' && s.values['msconvert_only'] !== true;
-
-// An option string as the run gets it: the field's value, else the default.
-function stringOf(s: FormState, path: string): string {
-  const v = s.values[path];
-  if (typeof v === 'string') return v;
-  const meta = paramMetadataByPath[path];
-  const fallback = meta ? getEffectiveDefault(meta) : undefined;
-  return typeof fallback === 'string' ? fallback : '';
-}
 
 const isSet = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
 
@@ -70,31 +61,33 @@ const one = (options: readonly string[]): boolean => options.length === 1;
 
 // The options of each kind that a string holds and may not.
 function misplacedInSearch(s: FormState) {
-  const tokens = ospreyOptionTokens(stringOf(s, SEARCH));
+  const tokens = ospreyOptionTokens(optionStringOf(s, SEARCH));
   const held = (options: readonly string[]) => options.filter((o) => tokens.includes(o));
   return {
     own: held(Object.keys(OSPREY_OWN_PARAMS)),
     io: held(OSPREY_IO_AND_STEPS),
     library: held(OSPREY_LIBRARY_ONLY),
     modifications: held(OSPREY_MODIFICATION_OPTIONS),
+    digestion: held(DIGESTION),
     tuning: held(OSPREY_TUNING_ONLY),
   };
 }
 
 function misplacedInLibrary(s: FormState): string[] {
-  const tokens = ospreyOptionTokens(stringOf(s, LIBRARY));
+  const tokens = ospreyOptionTokens(optionStringOf(s, LIBRARY));
   return [...Object.keys(OSPREY_OWN_PARAMS), ...OSPREY_IO_AND_STEPS, ...OSPREY_TUNING_ONLY, DECOYS].filter(
     (o) => tokens.includes(o),
   );
 }
 
 function misplacedInTraining(s: FormState): string[] {
-  const tokens = ospreyOptionTokens(stringOf(s, TRAINING));
+  const tokens = ospreyOptionTokens(optionStringOf(s, TRAINING));
   return [
     ...Object.keys(OSPREY_OWN_PARAMS),
     ...OSPREY_IO_AND_STEPS,
     ...OSPREY_LIBRARY_ONLY,
     ...OSPREY_MODIFICATION_OPTIONS,
+    ...DIGESTION,
     DECOYS,
   ].filter((o) => tokens.includes(o));
 }
@@ -128,6 +121,10 @@ const ruleSearchParamsOptions: CrossFieldRule = {
       parts.push(`${list(found.modifications)}: use the Modifications section.`);
       fields.push('modifications.variable', 'modifications.fixed');
     }
+    if (found.digestion.length > 0) {
+      parts.push(`${list(found.digestion)}: use the Peptides and charges section.`);
+      fields.push(...found.digestion.map((o) => DIGESTION_OPTIONS.Osprey[o]!));
+    }
     if (found.tuning.length > 0) {
       parts.push(`${list(found.tuning)}: put ${one(found.tuning) ? 'it' : 'them'} in the ${TRAINING_LABEL}.`);
       fields.push(TRAINING);
@@ -150,7 +147,7 @@ const ruleLibraryParamsOptions: CrossFieldRule = {
     return {
       message:
         `${list(found)} cannot be set in the ${LIBRARY_LABEL}, which hold only the options of library ` +
-        'prediction (digest, charges, instrument). Search options have fields of their own or go in the ' +
+        'prediction (instrument, collision energy, fragments). Search options have fields of their own or go in the ' +
         `${SEARCH_LABEL}, tuning options in the ${TRAINING_LABEL}; the inputs, the outputs and the device ` +
         "are the workflow's.",
       fields: [LIBRARY],
@@ -169,7 +166,7 @@ const ruleTrainingParamsOptions: CrossFieldRule = {
       message:
         `${list(found)} cannot be set in the ${TRAINING_LABEL}, which hold only the options of tuning the ` +
         `prediction models. Prediction options go in the ${LIBRARY_LABEL}, search options have fields of ` +
-        `their own or go in the ${SEARCH_LABEL}, and modifications are set in the Modifications section.`,
+        `their own or go in the ${SEARCH_LABEL}, and modifications, peptides and charges have sections of their own.`,
       fields: [TRAINING],
     };
   },
@@ -187,7 +184,7 @@ const ruleOptionSyntax: CrossFieldRule = {
     const parts: string[] = [];
     const fields: string[] = [];
     const inspect = (path: string, label: string, allowed: readonly string[]): void => {
-      const problems = ospreyOptionSyntaxProblems(stringOf(s, path), [...allowed, ...OSPREY_LOGGING]);
+      const problems = ospreyOptionSyntaxProblems(optionStringOf(s, path), [...allowed, ...OSPREY_LOGGING]);
       if (problems.length === 0) return;
       parts.push(`${label}: ${problems.join('; ')}.`);
       fields.push(path);
@@ -196,9 +193,9 @@ const ruleOptionSyntax: CrossFieldRule = {
     if (Object.values(search).every((found) => found.length === 0)) {
       inspect(SEARCH, SEARCH_LABEL, OSPREY_SEARCH_ONLY);
     }
-    const libraryTokens = ospreyOptionTokens(stringOf(s, LIBRARY));
-    const libraryHasModification = OSPREY_MODIFICATION_OPTIONS.some((o) => libraryTokens.includes(o));
-    if (misplacedInLibrary(s).length === 0 && !libraryHasModification) {
+    const libraryTokens = ospreyOptionTokens(optionStringOf(s, LIBRARY));
+    const libraryHasShared = [...OSPREY_MODIFICATION_OPTIONS, ...DIGESTION].some((o) => libraryTokens.includes(o));
+    if (misplacedInLibrary(s).length === 0 && !libraryHasShared) {
       inspect(LIBRARY, LIBRARY_LABEL, OSPREY_LIBRARY_ONLY);
     }
     if (misplacedInTraining(s).length === 0) {
@@ -325,7 +322,7 @@ const ruleInstrumentAssumed: CrossFieldRule = {
   severity: 'warning',
   check: (s) => {
     if (!checked(s) || carafeOn(s) || spectralLibraryOf(s) !== null) return null;
-    const tokens = ospreyOptionTokens(stringOf(s, LIBRARY));
+    const tokens = ospreyOptionTokens(optionStringOf(s, LIBRARY));
     const assumed = [
       ...(tokens.includes('--ms-instrument') ? [] : ['an Orbitrap Eclipse']),
       ...(tokens.includes('--nce') ? [] : ['a collision energy of NCE 27']),
@@ -346,7 +343,7 @@ const ruleLibraryWithoutDecoys: CrossFieldRule = {
   severity: 'warning',
   check: (s) => {
     if (!checked(s) || spectralLibraryOf(s) === null) return null;
-    if (ospreyOptionTokens(stringOf(s, SEARCH)).includes(DECOYS)) return null;
+    if (ospreyOptionTokens(optionStringOf(s, SEARCH)).includes(DECOYS)) return null;
     return {
       message:
         'Osprey will make the decoys for your spectral library itself. In tests more false matches then ' +
@@ -394,7 +391,7 @@ const ruleInstrumentWithTraining: CrossFieldRule = {
   severity: 'warning',
   check: (s) => {
     if (!checked(s) || !carafeOn(s)) return null;
-    const tokens = ospreyOptionTokens(stringOf(s, LIBRARY));
+    const tokens = ospreyOptionTokens(optionStringOf(s, LIBRARY));
     const given = ['--nce', '--ms-instrument'].filter((o) => tokens.includes(o));
     if (given.length === 0) return null;
     const notes = [

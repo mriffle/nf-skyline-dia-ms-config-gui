@@ -52,7 +52,7 @@ const PROOF = option('--proof') === null ? null : resolve(option('--proof'));
 const RUN_STUB = !process.argv.includes('--no-stub');
 const URL = `http://localhost:${PORT}/nf-skyline-dia-ms-config-gui/`;
 const STORAGE_KEY = 'nf-skyline-dia-ms.config-builder.v1';
-const STORE_VERSION = 12;
+const STORE_VERSION = 13;
 
 const DESKTOP = { width: 1400, height: 1000 };
 const NARROW = { width: 420, height: 900 };
@@ -257,6 +257,22 @@ async function makeValid(page, { fasta = '/db/human.fasta', spectra = '/data/wid
   await expect(downloadButton(page)).toBeEnabled();
 }
 
+// A file or draft of v0.1.11 has digestion options in its two option strings.
+// They are not converted (CLAUDE.md §15): each string is an error on its field.
+// This checks those errors and empties the two fields, as a user would.
+async function emptyOldStrings(page, count) {
+  const refused = issues(page).filter({ hasText: 'use the Peptides and charges section' });
+  await expect(refused, 'the strings that hold digestion options').toHaveCount(count);
+  await expect(downloadButton(page)).toBeDisabled();
+  const advanced = page.locator('#toggle-advanced');
+  if ((await advanced.getAttribute('aria-checked')) !== 'true') await advanced.click();
+  for (const path of ['diann.fasta_digest_params', 'carafe.cli_options']) {
+    const input = field(page, path).locator('input[type="text"], textarea');
+    if ((await input.count()) > 0) await input.first().fill('');
+  }
+  await expect(refused).toHaveCount(0);
+}
+
 async function toTop(page) {
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
 }
@@ -367,13 +383,13 @@ async function walkWizard(page, until, { onScreen = {} } = {}) {
 async function groupA() {
   const page = await openPage();
 
-  await check('A1', 'a "Modifications" section between "Spectral library" and "Skyline document", in the left navigation too', async () => {
+  await check('A1', 'a "Modifications" section between "Peptides and charges" and "Skyline document", in the left navigation too', async () => {
     const headings = await page.locator('main section > h2').allInnerTexts();
     const nav = await page.locator('nav[aria-label="Sections"]:visible button').allInnerTexts();
     for (const [what, list] of [['sections', headings], ['navigation', nav]]) {
       const i = list.indexOf('Modifications');
       must(i > 0, `${what}: no "Modifications" in ${JSON.stringify(list)}`);
-      must(list[i - 1] === 'Spectral library', `${what}: "${list[i - 1]}" is before Modifications`);
+      must(list[i - 1] === 'Peptides and charges', `${what}: "${list[i - 1]}" is before Modifications`);
       must(list[i + 1] === 'Skyline document', `${what}: "${list[i + 1]}" is after Modifications`);
     }
     must(!(await inViewport(page, section(page))), 'the section is in view before the navigation is clicked');
@@ -475,7 +491,7 @@ async function groupA() {
     await expect(pdc.getByRole('radio', { name: 'PDC Study' })).toHaveAttribute('aria-checked', 'true');
     const headings = await pdc.locator('main section > h2').allInnerTexts();
     const i = headings.indexOf('Modifications');
-    must(i > 0 && headings[i - 1] === 'Spectral library' && headings[i + 1] === 'Skyline document', `sections in PDC mode: ${headings.join(' | ')}`);
+    must(i > 0 && headings[i - 1] === 'Peptides and charges' && headings[i + 1] === 'Skyline document', `sections in PDC mode: ${headings.join(' | ')}`);
     for (const path of [FIXED, VARIABLE, MAX, SITE]) await expect(field(pdc, path)).toHaveCount(1);
     await tick(pdc, VARIABLE, 'Phospho@S');
     await expectSettings(pdc, /variable = \['Phospho@S'\]/, 'the tick reaches the preview in PDC mode');
@@ -625,7 +641,7 @@ async function groupC() {
         search_engine: 'diann',
         fasta: '/db/human.fasta',
         quant_spectra_dir: { kind: 'single', path: '/data/wide' },
-        'diann.fasta_digest_params': "--cut 'K*,R*,!*P' --unimod4 --missed-cleavages 1",
+        'diann.fasta_digest_params': '--il-eq --unimod4',
       },
     }),
   });
@@ -678,7 +694,7 @@ async function groupD(tmp) {
     skip('D14', 'released-carafe-diann-phospho.config', 'no --proof folder with cases/released-carafe-diann-phospho.config');
   } else {
     const page = await openPage();
-    await check('D14', 'released-carafe-diann-phospho.config: three notes, nothing of them discarded; after Load the ticks, maximum 2, no old setting, Download enabled', async () => {
+    await check('D14', 'released-carafe-diann-phospho.config: three notes, nothing of them discarded; after Load the ticks, maximum 2, no old setting; the two option strings are refused, and Download is enabled once they are emptied', async () => {
       const dialog = await loadFile(page, carafePhospho);
       const notes = await group(dialog, 'loaded with notes').locator('ul li').allInnerTexts();
       await shot(page, '14-dialog-carafe-phospho');
@@ -704,6 +720,7 @@ async function groupD(tmp) {
       const old = /include_phosphorylation|include_oxidized_methionine|max_mod_option|--unimod4|-fixMod/.exec(text);
       must(old === null, `a setting line still has ${old?.[0]}`);
       must(/variable = \['Oxidation@M', 'Phospho@STY'\]/.test(text) && /max_variable = 2/.test(text), 'the modifications block is not in the preview');
+      await emptyOldStrings(page, 2);
       await expectIssueCount(page, 0);
       await expect(downloadButton(page)).toBeEnabled();
       await expect(note(page)).toContainText('made by Carafe.');
@@ -738,6 +755,7 @@ async function groupD(tmp) {
         await expect(question).toBeVisible();
         await expect(question.getByRole('button')).toHaveCount(2);
         const asked = await question.locator('p').innerText();
+        await emptyOldStrings(page, 1);
         await expectIssueCount(page, 1);
         await expect(issues(page).first()).toContainText('Choose the fixed modification');
         await expect(downloadButton(page)).toBeDisabled();
@@ -956,7 +974,7 @@ async function groupE() {
     }
     for (const e of ['Phospho@S', 'Phospho@T', 'Phospho@Y']) await expect(box(page, VARIABLE, e), `${e} after the reload`).toBeChecked();
     const stored = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).version, STORAGE_KEY);
-    must(stored === 12, `the stored draft has version ${stored}`);
+    must(stored === 13, `the stored draft has version ${stored}`);
     must(keptOverReload, 'the notice was gone after a reload although it had not been dismissed (the rest of the check passed up to here; Dismiss could not be tried after the reload)');
     return `3 lines, background ${amber}; kept over a reload until dismissed; gone after Dismiss and another reload; stored version ${stored}`;
   });
@@ -992,6 +1010,7 @@ async function groupEx() {
     const lines = await migrationNotice(page).locator('ul li').allInnerTexts();
     const question = field(page, FIXED).locator('div.border-amber-300');
     await expect(question).toBeVisible();
+    await emptyOldStrings(page, 1);
     await expectIssueCount(page, 1);
     await expect(issues(page).first()).toContainText('Choose the fixed modification');
     await expect(downloadButton(page)).toBeDisabled();
@@ -1033,11 +1052,11 @@ async function groupF() {
     const strip = await page.locator('aside[aria-label="Wizard progress"] li').allInnerTexts();
     const labels = strip.map((s) => s.replace(/^\d+\s*/, '').trim());
     const at = labels.indexOf('Modifications');
-    for (const earlier of ['Library', 'Carafe input', 'Empirical lib']) {
+    for (const earlier of ['Library', 'Carafe input', 'Empirical lib', 'Peptides']) {
       must(labels.indexOf(earlier) !== -1 && labels.indexOf(earlier) < at, `"${earlier}" is not before Modifications in ${labels.join(' > ')}`);
     }
     must(labels[at + 1] === 'Skyline', `"${labels[at + 1]}" follows Modifications`);
-    must(before[before.length - 2] === 'Empirical library', `the screen before Modifications was "${before[before.length - 2]}"`);
+    must(before[before.length - 2] === 'Peptides and charges', `the screen before Modifications was "${before[before.length - 2]}"`);
     for (const path of [FIXED, VARIABLE, MAX, SITE]) await expect(field(page, path)).toBeVisible();
     await expect(page.locator('main [id^="field-"]')).toHaveCount(4);
     await expect(note(page)).toContainText('made by Carafe.');

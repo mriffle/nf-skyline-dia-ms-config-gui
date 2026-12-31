@@ -42,6 +42,12 @@ export const sections: readonly Section[] = [
       'Either a user-supplied spectral library or an optional Carafe library-generation step performed before search. With Osprey, the files it tunes its own library prediction on.',
   },
   {
+    id: 'digestion',
+    title: 'Peptides and charges',
+    blurb:
+      'Enzyme, missed cleavages, peptide lengths and precursor charges, stated once for every program of the run: the workflow writes the options of DIA-NN, Carafe, Osprey, EncyclopeDIA and Skyline from them. With a spectral library of your own, set them to what is in the library: Skyline leaves everything else out of the document without a message.',
+  },
+  {
     id: 'modifications',
     title: 'Modifications',
     blurb:

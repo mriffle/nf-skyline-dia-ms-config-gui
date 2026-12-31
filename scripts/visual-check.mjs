@@ -24,7 +24,7 @@ const PORT = (() => {
 })();
 const URL = `http://localhost:${PORT}/nf-skyline-dia-ms-config-gui/`;
 const STORAGE_KEY = 'nf-skyline-dia-ms.config-builder.v1';
-const STORE_VERSION = 12;
+const STORE_VERSION = 13;
 
 /** Build the persist envelope Zustand expects. */
 function envelope({ mode = 'general', values = {}, touched }) {

@@ -10,6 +10,7 @@
 import type { FormState } from '../params/paramMetadata';
 import type { MetadataTable } from '../metadata/types';
 import { columnValues, variableColumns, replicateNames } from '../metadata/options';
+import { digestionRules } from './digestionRules';
 import { modificationRules } from './modificationRules';
 import { ospreyRules } from './ospreyRules';
 
@@ -937,6 +938,7 @@ export const crossFieldRules: readonly CrossFieldRule[] = Object.freeze([
   ruleMsconvertOnlyVendorRaw,
   ruleQcReportFormatRequired,
   rulePdcGeneDataRequiresGroupByGene,
+  ...digestionRules,
   ...modificationRules,
   ...ospreyRules,
   ruleMetadataColorVars,

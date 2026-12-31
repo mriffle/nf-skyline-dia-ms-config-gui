@@ -58,7 +58,7 @@ describe('an Osprey configuration written by hand', () => {
 
   it('test-osprey-params: every osprey.* parameter', () => {
     const { state, written } = roundTrip(`params {${HEAD}
-    osprey.library_params = '--enzyme 1 --miss-c 2 --ms-instrument Astral --nce 25'
+    osprey.library_params = '--clip_n_m --ms-instrument Astral --nce 25'
     osprey.resolution = 'hram'
     osprey.fragment_tolerance = 15
     osprey.fragment_unit = 'ppm'
@@ -70,7 +70,7 @@ describe('an Osprey configuration written by hand', () => {
     osprey.search_params = '--protein-boost off'
 }`);
     expect(errors(state)).toEqual([]);
-    expect(written).toContain("library_params = '--enzyme 1 --miss-c 2 --ms-instrument Astral --nce 25'");
+    expect(written).toContain("library_params = '--clip_n_m --ms-instrument Astral --nce 25'");
     expect(written).toContain('fragment_tolerance = 15');
     expect(written).toContain("shared_peptides = 'razor'");
     expect(written).toContain("search_params = '--protein-boost off'");
@@ -80,7 +80,7 @@ describe('an Osprey configuration written by hand', () => {
     const { state, written } = roundTrip(`params {${HEAD}
     carafe.spectra_dir = ['/data/wide-window', '/data/narrow-window']
     carafe.spectra_regex = '^test_(wide3|narrow1)\\\\.raw$'
-    osprey.library_params = '--enzyme 1 --miss-c 2'
+    osprey.library_params = '--lf-top-n-frag 12'
     osprey.training_params = '--tf rt --cor 0.9'
     osprey.run_fdr = 0.05
 }`);
@@ -141,14 +141,14 @@ describe('a file of the form itself, loaded again', () => {
 describe('an Osprey option string that a file sets to nothing', () => {
   // '' asks for Osprey's own defaults, not the workflow's. The form reads an
   // empty field as "not set" and writes no line, so it says so at the load.
-  it('is said at the upload, for the two strings whose default is not empty', () => {
+  it('is said at the upload, for the one whose default is not empty', () => {
     const mapped = load(`params {${HEAD}
     osprey.library_params = ''
     osprey.training_params = ''
     osprey.search_params = ''
 }`);
     expect(mapped.report.issues).toEqual([
-      { kind: 'osprey-empty-option-string', paths: ['osprey.library_params', 'osprey.training_params'] },
+      { kind: 'empty-option-string', paths: ['osprey.training_params'] },
     ]);
     const written = emitConfig(mapped.state, OPTIONS);
     expect(written).not.toContain('library_params');
@@ -156,7 +156,7 @@ describe('an Osprey option string that a file sets to nothing', () => {
   });
 
   it('is not said of a string that holds options', () => {
-    const mapped = load(`params {${HEAD}    osprey.library_params = '--enzyme 1'\n}`);
+    const mapped = load(`params {${HEAD}    osprey.library_params = '--nce 25'\n}`);
     expect(mapped.report.issues).toEqual([]);
   });
 });
@@ -178,14 +178,14 @@ describe('an Osprey configuration the workflow stops', () => {
   const refused: ReadonlyArray<readonly [string, string, string]> = [
     ['test-osprey-search-params-threads', "osprey.search_params = '--threads 4'", 'osprey-search-params-options'],
     ['test-osprey-search-params-unknown-option', "osprey.search_params = '--no-prefliter'", 'osprey-option-syntax'],
-    ['test-osprey-library-params-device', "osprey.library_params = '--enzyme 1 --device gpu'", 'osprey-library-params-options'],
-    ['test-osprey-library-params-stray-word', "osprey.library_params = '--enzyme 1 --miss-c 1 max-length 25'", 'osprey-option-syntax'],
+    ['test-osprey-library-params-device', "osprey.library_params = '--nce 25 --device gpu'", 'osprey-library-params-options'],
+    ['test-osprey-library-params-stray-word', "osprey.library_params = '--nce 25 lf-top-n-frag 10'", 'osprey-option-syntax'],
     ['test-osprey-fragment-tolerance-no-unit', 'osprey.fragment_tolerance = 20', 'osprey-fragment-tolerance-unit'],
     ['test-osprey-chromatogram-library', "chromatogram_library_spectra_dir = '/data/narrow-window'", 'osprey-no-empirical-library'],
     ['test-osprey-library-dlib', "spectral_library = '/data/test.dlib'", 'osprey-library-format'],
     [
       'test-modifications-osprey-library-option-spelling',
-      "osprey.library_params = '--enzyme 1 --miss-c 1 --fix_mod=1 --var-mod=2,7,8,9 --max_var 2'",
+      "osprey.library_params = '--nce 25 --fix_mod=1 --var-mod=2,7,8,9 --max_var 2'",
       'osprey-library-params-modification-options',
     ],
     ['test-modifications-osprey-unsupported', "modifications.variable = ['Oxidation@M', 'Methyl@K']", 'modifications-library-source'],

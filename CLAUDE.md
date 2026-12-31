@@ -63,13 +63,16 @@ branch, copy `nextflow_schema.json` across by hand and run `regen-schema`.
     ├── params/
     │   ├── schemaTypes.ts              types for the schema-derived module
     │   ├── schemaDerived.generated.ts  AUTO-GENERATED, committed; never hand-edit
-    │   ├── sections.ts                 12 ordered UI sections
+    │   ├── sections.ts                 13 ordered UI sections
     │   ├── paramMetadata.ts            hand-authored UX overlay; PRIMARY edit target
     │   ├── nullPolicy.ts               what `x = null` means per field (upload + draft migration)
     │   ├── modifications.ts            copy of the workflow's table of modifications, its parser,
     │   │                               and the facts its startup checks go by — see §13
     │   ├── ospreyOptions.ts            copy of the workflow's lists of Osprey options, and of the
     │   │                               function that reads an option string — see §14
+    │   ├── digestion.ts                the settings for the peptides to look for: defaults, enzymes,
+    │   │                               each program's options they replaced — see §15
+    │   ├── optionStrings.ts            how the workflow reads the option strings of its programs
     │   └── legacyModifications.ts      brings a config or draft from before the modification
     │                                   parameters up to date (upload + draft migration) — see §13
     ├── state/
@@ -77,10 +80,12 @@ branch, copy `nextflow_schema.json` across by hand and run `regen-schema`.
     │   └── store.ts                    Zustand store + persist middleware
     ├── validation/
     │   ├── fieldSchemas.ts             Zod schemas per widget kind
-    │   ├── crossFieldRules.ts          60 hand-authored cross-field rules (14 of them in
-    │   │                               modificationRules.ts, 14 in ospreyRules.ts)
+    │   ├── crossFieldRules.ts          71 hand-authored cross-field rules (14 of them in
+    │   │                               modificationRules.ts, 14 in ospreyRules.ts, 11 in
+    │   │                               digestionRules.ts)
     │   ├── modificationRules.ts        the workflow's startup checks on modifications — see §13
     │   ├── ospreyRules.ts              the workflow's startup checks of an Osprey search — see §14
+    │   ├── digestionRules.ts           the workflow's startup checks on the peptides to look for — see §15
     │   ├── runValidation.ts            entry point: state → ValidationReport
     │   └── types.ts
     ├── emit/
@@ -192,6 +197,12 @@ allowed and refused options, the settings with a field, modifications, vendor
 RAW), gives each to a stub run (`--proof`) and compares, by reason. A script
 of its own, so that the seeds of the other keep giving the cases on record.
 
+`scripts/digestion-differential.mjs` is the same kind of test for the peptides
+to look for (§15), over every engine and library source: the six settings at
+random values, option strings with refused, warned-about and allowed options.
+For a completed run it also compares the workflow's "Peptides of this run"
+lines and its two warnings with the screen.
+
 `scripts/visual-check.mjs` (Playwright + chromium) seeds `localStorage` for thirteen
 form-state scenarios and screenshots both tabs. Used for visual smoke-checks
 when touching the workflow graph or layout. Run `npm run dev` first, then
@@ -259,14 +270,13 @@ the sticky stacking context (must portal to `document.body`).
   cross-field validator must see the value from first render. Currently
   used by: `search_engine` (true), `qc_report.skip` (true),
   `modifications.fixed` (true, with `emptyListIsValue`; see §13),
-  `diann.search_params` / `diann.fasta_digest_params` (predicate on
+  the six settings of §15 (true), `diann.search_params` (predicate on
   `searchEngineIs('diann','DiaNN')`), `encyclopedia.quant.params` /
   `encyclopedia.chromatogram.params` (predicate on
   `searchEngineIs('encyclopedia','EncyclopeDIA')`),
   `cascadia.use_gpu` / `cascadia.score_threshold` (predicate on
   `searchEngineIs('cascadia','CascaDIA','Cascadia')`),
-  `carafe.cli_options` (predicate on `carafeStepRuns`: the switch on and
-  the engine not Osprey) / `carafe.use_gpu` (predicate on `carafeEnabled`),
+  `carafe.use_gpu` (predicate on `carafeEnabled`),
   `skyline.group_proteins` / `skyline.group_by_gene` /
   `skyline.protein_parsimony` (predicate on `skylineNotSkipped`), and
   `qc_report.report_format` (predicate on `qcReportNotSkipped`, paired
@@ -378,6 +388,8 @@ paths that would become invisible.
   boolean field whose default is `true` needs a seed for this reason;
   `msconvert.do_simasspectra` and `encyclopedia.save_output`, both advanced,
   have none and still show off.
+- the six settings of the Peptides and charges section (§15), with the schema's
+  defaults — `alwaysEmit`, and seeded so that the form shows what the file will hold.
 - `msconvert.do_demultiplex: true` — matches the workflow/schema default.
   Not `alwaysEmit`; the seed exists so the toggle shows the value the
   workflow would actually use, and so the `vendor-raw-demultiplex` rule
@@ -388,11 +400,11 @@ paths that would become invisible.
 
 If you change what's pre-seeded, bump `CURRENT_STORE_VERSION` so the
 `persist.migrate` step resets stale browser drafts to the new default.
-(Currently `12`; v10 pre-seeded `msconvert.do_demultiplex`; v9 changed
+(Currently `13`; v10 pre-seeded `msconvert.do_demultiplex`; v9 changed
 batch-map entries from `{name, path}` to `{name, paths[]}`; v8 added the
 persisted `metadata` table, see §12.)
 
-v11 and v12 are real migrations: a v10 or v11 draft is **kept**. v11:
+v11 to v13 are real migrations: a v10, v11 or v12 draft is **kept**. v11:
 `dropStaleNulls` (`params/nullPolicy.ts`) removes the touched nulls that an
 upload used to store and no longer does (§9, Value coercion). v12:
 `migrateLegacyModifications` (`params/legacyModifications.ts`) takes out what
@@ -402,7 +414,8 @@ upload uses (§13). It cannot show a dialog, so what it changed goes into
 dismisses it (`reset` and `loadFromConfig` clear it). A kept draft is also
 given the seed that v12 added (`diann.site_scoring`), which a reset would
 have brought with it. Any older version still
-resets. Write a migration like these, instead of a reset, when a change makes
+resets. v13 only gives a v10, v11 or v12 draft the seeds of §15; it converts
+nothing. Write a migration like these, instead of a reset, when a change makes
 some stored values invalid but leaves the shape alone.
 
 ### 4. Emit-only-touched invariant (DO NOT BREAK)
@@ -419,7 +432,8 @@ an **override** file. Schema defaults are shown in the UI as placeholder
 
 For `alwaysEmit` params: the emitter takes the value from
 `state.values[path]` if present (even when not touched — e.g. seeded by
-`createDefaultState`), otherwise falls back to `getEffectiveDefault(meta)`.
+`createDefaultState`), otherwise falls back to `getEffectiveDefault(meta)`. A number
+field that was emptied holds `undefined`, which counts as not present.
 
 **Touched is not "shown".** `collectEntries` does not look at `visibleWhen`:
 a value typed into a field that another setting has since hidden stays in
@@ -504,7 +518,7 @@ Two layers, both running on every state change:
 
 1. **Per-widget Zod schemas** (`fieldSchemas.ts`) — applied only to *visible*
    and *touched* fields. Type-shape correctness.
-2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 60 rules, each
+2. **Hand-rolled cross-field rules** (`crossFieldRules.ts`) — 71 rules, each
    with `id`, `severity: 'error' | 'warning'`, and a `check(state)` returning
    `null` or `{ message, fields }`. Rule IDs are stable and referenced by
    tests. Rules 20-26 are the metadata-membership rules (`metadata-*-valid`):
@@ -515,7 +529,8 @@ Two layers, both running on every state change:
    `*-modification-options`) mirror the workflow's startup checks on
    modifications — see §13. The fourteen of `ospreyRules.ts` (`osprey-*`,
    ten errors and four warnings) mirror its checks of an Osprey search — see
-   §14.
+   §14. The eleven of `digestionRules.ts` mirror its checks on the peptides to
+   look for — see §15.
 
 `batch-names-valid` mirrors `normalize_batch_map()` + `validate_batch_names()`
 in the workflow's `modules/utils.nf`: surrounding whitespace is **trimmed**
@@ -1092,6 +1107,8 @@ that is unset or rejected (see Value coercion) is not loaded, so not touched.
 - *Loaded with notes* (amber): `range-violation`,
   `string-coerced-to-list`, `list-truncated-to-string`,
   `mode-ambiguity`, `carafe-source-mismatch`, `null-read-as-false`,
+  `empty-option-string` (`carafe.cli_options` or `osprey.training_params` set to
+  `''`, which the form will not write, §14),
   `carafe-multiple-inputs` (the file sets more than one of the four Carafe
   inputs; the form selects one source and the emitter writes only that
   input, §4, so the note names the ones that will not be written),
@@ -1228,7 +1245,7 @@ the form — there is no parallel "wizard state" to keep in sync.
   returns true; skipped screens drop out of the progress strip too.
 - `screens/*.tsx` — one file per screen (Mode, InputData,
   ConversionOnly, InputFormat, VendorRaw, SearchEngine, Fasta,
-  LibraryStrategy, CarafeInput, EmpiricalLibrary, Modifications, Skyline,
+  LibraryStrategy, CarafeInput, EmpiricalLibrary, Digestion, Modifications, Skyline,
   ReplicateMetadata, Reports, Panorama, Execution, Review).
 
 **Branching examples** (see `flow.ts` for the full set):
@@ -1248,7 +1265,9 @@ the form — there is no parallel "wizard state" to keep in sync.
   (`use_vendor_raw`'s `visibleWhen: inGeneral` was dropped from
   paramMetadata so the toggle is mode-agnostic).
 - Cascadia hides FASTA, Library strategy, Carafe input, and Empirical
-  library entirely.
+  library entirely. The Search engine screen turns the Carafe switch off for it
+  (since 2026-12-31: left on, Review asked for a Carafe input that no screen had),
+  and on again when another engine is picked and no library was chosen.
 - **Osprey** (§14) hides Empirical library. On the Search engine screen an
   engine is disabled by what was answered before (`enginesAllowed`): Bruker
   `.d.zip` and PDC mode leave DIA-NN alone, vendor RAW read directly and named
@@ -1265,6 +1284,8 @@ the form — there is no parallel "wizard state" to keep in sync.
   is the wizard's only place to take it back.
 - msconvert-only hides everything between Conversion-scope and
   Panorama.
+- The Peptides and charges screen (the six fields of §15) comes after the
+  library screens and before Modifications, for every engine.
 - The Modifications screen (the four fields of the form's section) comes
   after the library screens, because what makes the library decides which
   modifications can be chosen. It is shown for every engine, Cascadia
@@ -1542,7 +1563,7 @@ it. An upload drops `= null` (§9, `reject`) and the emitter leaves out
 anything that is no list.
 
 **Rules** (`validation/modificationRules.ts`), each a startup check of
-`check_modifications()` or `check_modification_options_in_strings()`, all
+`check_modifications()` or `check_shared_options_in_strings()`, all
 silent under `msconvert_only` like the workflow:
 
 | Rule | Refuses |
@@ -1590,7 +1611,8 @@ from the template's contents, after the search. The option lists and the
 table are copied from the workflow; keep them in sync.
 
 **Old configurations** (`params/legacyModifications.ts`). Every file of the
-builder up to v0.1.11 is stopped by the new workflow: it has `--unimod4` in
+builder up to v0.1.11 is stopped by the new workflow (since 2026-12-31 also for the digestion options in the same two
+strings, which are not converted: §15): it has `--unimod4` in
 `diann.fasta_digest_params` (DIA-NN searches) and `-fixMod 1` in
 `carafe.cli_options` (Carafe), both always written, and may set the three
 Carafe modification parameters the workflow removed. One function,
@@ -1618,6 +1640,9 @@ Carafe modification parameters the workflow removed. One function,
   the line out (§4). Edit then Apply in the preview keeps an open question
   (`carryOpenFixedQuestion` in `PreviewPane`), because the text need not hold
   what it was asked for; a `modifications.fixed` line typed there answers it.
+- The digest string alone does not ask when the configuration has one of the six
+  settings of §15: it is then one for the new workflow, whose digest string is
+  empty by default (maintainer's decision, 2026-12-31). `-fixMod` with another value than 1 still asks.
 - The question is asked whatever the mode, `msconvert_only` included (the
   other rules are silent there): while it is open the line is not written,
   and the form says it always is.
@@ -1690,7 +1715,6 @@ follows, everywhere:
   form needs no rule for that: the emitter does not write a Carafe value
   whose field is not shown (§4), so no file of the form holds one. An upload
   that has them says so (`osprey-carafe-unused`, an advisory issue).
-  `carafe.cli_options` is `alwaysEmit` only when `carafeStepRuns`.
 - `carafe.use_gpu` applies to every Osprey step that predicts or tunes, with
   or without training files: it is shown when the switch is on or Osprey
   predicts, under "Osprey: use GPU for prediction".
@@ -1716,22 +1740,24 @@ library; without training files): the workflow checks all three strings in
 every Osprey search, and a field that hid itself would leave an error with
 nowhere to go.
 
-One consequence: **"no options" cannot be asked for.** An emptied field is
-"not set", as everywhere in the form, and the workflow's default applies.
-In the workflow `osprey.library_params = ''` is something else: Osprey's own
-digest defaults in place of the workflow's (a different library). A file
-that says so, for `library_params` or `training_params`, gets a note at the
-load (`osprey-empty-option-string`) that the line will not be written. The
-strings of DIA-NN and Carafe keep an empty value, being `alwaysEmit`.
+One consequence: **"no options" cannot be asked for** where the workflow has a
+default. An emptied field is "not set", as everywhere in the form, and the
+workflow's default applies. In the workflow `osprey.training_params = ''` is
+something else: Osprey's own defaults in place of the workflow's. A file that says so, for
+`osprey.training_params` or `carafe.cli_options`, gets a note at the load
+(`empty-option-string`) that the line will not be written.
+`osprey.library_params` and `diann.fasta_digest_params` are empty by default
+since 2026-12-31 (§15), so for them it says nothing new. `diann.search_params`
+keeps an empty value, being `alwaysEmit`.
 
 **Rules** (`validation/ospreyRules.ts`), each a startup check of the
 workflow, all silent unless the engine is Osprey and under `msconvert_only`:
 
 | Rule | Refuses |
 | --- | --- |
-| `osprey-search-params-options` | in `osprey.search_params`: an option with a field of its own (the issue names the field), an input, output or step option, a prediction, tuning or modification option |
+| `osprey-search-params-options` | in `osprey.search_params`: an option with a field of its own (the issue names the field), an input, output or step option, a prediction, tuning or modification option, an option for the peptides to look for |
 | `osprey-library-params-options` | in `osprey.library_params`: a search, input/output or tuning option, `--decoys-in-library` |
-| `osprey-training-params-options` | in `osprey.training_params`: anything but a tuning option |
+| `osprey-training-params-options` | in `osprey.training_params`: anything but a tuning option (the options for the peptides to look for included) |
 | `osprey-option-syntax` | in any of the three: an option Osprey does not have there, a word that belongs to no option, an option without its value |
 | `osprey-no-empirical-library` | `chromatogram_library_spectra_dir` set (the field stays on the page, as for Cascadia, so that it can be cleared) |
 | `osprey-library-format` | a `spectral_library` that is not `.blib`, `.tsv` or `.parquet` |
@@ -1919,6 +1945,66 @@ would need a review of its own; audit items R97, R98, R99, R101 and R103):
   (older design, §9).
 - With a glob and a regex both set (by a load only), the regex cannot be kept
   through the radios; the preview's editor can.
+
+### 15. Peptides and charges (`digestion.*`, `precursors.*`, 2026-12-31)
+
+The workflow states once which peptides to look for: `digestion.enzyme`,
+`.missed_cleavages`, `.min_length`, `.max_length`, `precursors.min_charge`,
+`.max_charge`. It writes the options of DIA-NN, Carafe, Osprey, EncyclopeDIA and
+Skyline from them, and stops at startup on what it cannot honour. Its side is
+`modules/digestion.nf`, `docs/source/digestion.rst` and `DIGESTION-PLAN.md`
+(section 7 is this work).
+
+**The form.** A "Peptides and charges" section between "Spectral library" and
+"Modifications", six common-tier fields shown for every engine, and a wizard screen
+with the same six (§10). The enzyme select shows what each enzyme cuts
+(`ENZYME_OPTIONS` in `params/digestion.ts`).
+
+**All six are always written** (`alwaysEmit`, seeded; maintainer's decision,
+as in the workflow's example configuration): a file says what was searched, and a later
+change of a default does not reach it.
+
+**`diann.fasta_digest_params` and `carafe.cli_options` are written only when
+edited** since the same day, like Osprey's option strings (§14). They hold only
+extras now, and a default that is written into every file is what made every
+file of v0.1.11 unusable.
+
+**Nothing old is converted** (maintainer's decision). Every file of v0.1.11 with
+DIA-NN or Carafe has digestion options in one or both strings. After a load, or
+in a kept draft, the string is in its field as it was, and a rule refuses it
+and says that the configuration should be made again. Emptying the two fields
+makes a valid file with the new settings' defaults. (The conversion of
+the modification options, §13, stays as it was.)
+
+**Rules** (`validation/digestionRules.ts`), all silent under `msconvert_only`:
+
+| Rule | Refuses |
+| --- | --- |
+| `digestion-length-range`, `precursors-charge-range` | a lowest value above its highest |
+| `diann-fasta-digest-digestion-options` | `--cut` and the other five in `diann.fasta_digest_params` (a DIA-NN search, or the Carafe step runs; the field is shown wherever this is checked) |
+| `diann-search-params-digestion-options` | the same in `diann.search_params` (a DIA-NN search) |
+| `carafe-cli-digestion-options` | `-enzyme` and the other five in `carafe.cli_options`, in Carafe's three spellings (the Carafe step runs) |
+| `osprey-library-params-digestion-options` | `--enzyme` and the other five in `osprey.library_params`, in Osprey's spellings (every Osprey search) |
+| `encyclopedia-quant-digestion-options`, `encyclopedia-chromatogram-digestion-options` | `-enzyme` in the two EncyclopeDIA strings |
+| `library-option-not-in-skyline` | `--semi` (DIA-NN), `-I2L` (Carafe) or `--i2l` (Osprey) in the string of the program that predicts the library, unless the Skyline document is skipped |
+
+Two **warnings** are lines the workflow prints: `first-methionine-not-in-skyline`
+(`--met-excision`, `-clip_n_m`, `--clip-n-m`) and `digestion-lengths-no-effect` (lengths
+that are not the default with a library of the user's or with Cascadia; silent
+with a Skyline template of the user's, whose contents decide it). In
+`osprey.search_params` and `osprey.training_params` the six options are refused
+by the Osprey rules of §14. The names of the enzymes and the limits are the fields'
+own checks, from the schema.
+
+**Not mirrored**, because it cannot be: the comparison with a Skyline template of
+the user's. The template field's help says what must agree.
+
+**The workflow graph does not change.**
+
+**How it is checked against the workflow.** In `../nf-skyline-dia-ms-test/gui-proof/`:
+`compare-digestion.py` (the options of the four programs, the enzymes with the rule in
+each label, and the vendored schema), the `digestion` cases of `gen.mts` with
+`run-all.sh`, and `scripts/digestion-differential.mjs`.
 
 ## Hard rules / invariants
 
@@ -2112,7 +2198,7 @@ When you add an `alwaysEmit` field:
   the generated config as comments** by the emitter. Edits to
   `sections.ts` blurbs or to `paramMetadata.ts` label/help strings will
   invalidate every emit golden — regenerate them after any such change.
-- **`carafe.cli_options` takes its default from the schema** since 2026-12
+- **The hint under `carafe.cli_options` is the schema's default** since 2026-12
   (the workflow put the real default there and tests that it matches its
   config). The `defaultOverride` copy that stood in for it is gone; do not
   bring one back, a copy here drifts.
@@ -2126,7 +2212,7 @@ When you add an `alwaysEmit` field:
   are in the help text of the option strings). A test that asserts a written
   file is free of them must look at the settings, not at the whole text.
 - **Engine-predicate `alwaysEmit` asymmetry**: `diann.search_params`,
-  `diann.fasta_digest_params`, `encyclopedia.{quant,chromatogram}.params`,
+  `encyclopedia.{quant,chromatogram}.params`,
   `cascadia.use_gpu`, `cascadia.score_threshold` use a
   `searchEngineIs(...)` predicate for `alwaysEmit`. The predicate
   inspects `state.values['search_engine']` — if `search_engine` is NOT
@@ -2141,7 +2227,7 @@ When you add an `alwaysEmit` field:
   always-emit field. The form writes the field's value into every config it
   produces, so an existing config holds the old default as an explicit
   setting; uploading it restores that value and the next download writes it
-  again. This happened on 2026-12-01 with `diann.fasta_digest_params`: the
+  again. This happened on 2026-12-01 with `diann.fasta_digest_params` (always written until 2026-12-31): the
   workflow's default gained `--max-pr-charge 3` (charge-4 precursors were
   searched and then dropped by the default Skyline template), and every
   DIA-NN config made before that keeps the old string until the user edits
@@ -2183,9 +2269,8 @@ When you add an `alwaysEmit` field:
   engine is and takes these values when all three are set. `images.diann` and
   `diann.fasta_digest_params` use the same predicate: Carafe's library
   prediction and search run in that image and with those digest flags
-  (`workflows/carafe.nf`). `diann.fasta_digest_params` is still `alwaysEmit`
-  for DIA-NN searches only, so a Carafe config for another engine shows the
-  field with its default hint and writes it only when edited. The `chrom_lib_*`
+  (`workflows/carafe.nf`). `diann.fasta_digest_params` is written
+  only when edited (§15). The `chrom_lib_*`
   fields use `diannNarrowSearch` (DIA-NN and empirical-library spectra set).
   The wizard shows the wide ones on the Search engine screen and the
   `chrom_lib_*` ones on the Empirical library screen as well, since the
@@ -2251,16 +2336,18 @@ When you add an `alwaysEmit` field:
 | `modifications.fixed = []`           | YES     | Reaches the file, round-trips, never `null`; golden `general-diann-no-fixed` |
 | Old configs (upload) and drafts (v12) | YES    | Each conversion, the question, a v0.1.11 file loaded and written back |
 | Modification picker, notice, wizard screen | YES | Ticking, entries outside the table, the two answers |
+| Peptides and charges: settings, rules, drafts, wizard | YES | Always written, emptied numbers, every refused option per program and spelling, the gates, a v0.1.11 file refused and then emptied |
 | Osprey option lists and syntax port  | YES     | The lists against each other and the schema; every kind of problem in a string |
 | Osprey rules                         | YES     | Firing + silent per rule, the gate, the workflow's own stub configs as cases |
 | Osprey in the form, upload, graph, wizard | YES | The relabelled Carafe fields, what is and is not written, load-check-write-load, each graph shape, the engine cards |
+| Peptides and charges against the real workflow | MANUAL | `compare-digestion.py`, stub runs, the differential script — §15 |
 | Osprey against the real workflow     | MANUAL  | Lists, the syntax function, stub runs, the differential and browser scripts — §14 |
 | Form rules against the real workflow | MANUAL  | Stub runs of generated files in a copy of the workflow — §13 |
 | Modifications in a real browser      | MANUAL  | `scripts/modifications-check.mjs` and `-2.mjs`, with assertions |
 | Form against workflow, random cases  | MANUAL  | `scripts/modifications-differential.mjs`, seeded, stub runs |
 | Visual regression (SVG)              | MANUAL  | `scripts/visual-check.mjs` on demand |
 
-Current count: **1060 tests across 42 files**. Run `npm test` before pushing.
+Current count: **1102 tests across 46 files**. Run `npm test` before pushing.
 
 Every meaningful new feature should grow tests. Every golden-file scenario
 change should regenerate the golden bytes (compare carefully — the diff

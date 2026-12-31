@@ -71,7 +71,7 @@ const RUN_STUB = !process.argv.includes('--no-stub');
 const ONLY = option('--only')?.split(',') ?? null;
 const URL = `http://localhost:${PORT}/nf-skyline-dia-ms-config-gui/`;
 const STORAGE_KEY = 'nf-skyline-dia-ms.config-builder.v1';
-const STORE_VERSION = 12;
+const STORE_VERSION = 13;
 
 const DESKTOP = { width: 1400, height: 1000 };
 
@@ -333,6 +333,22 @@ async function setAdvanced(page, on) {
   const toggle = page.locator('#toggle-advanced');
   if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', String(on));
+}
+
+// A file or draft of v0.1.11 has digestion options in its two option strings.
+// They are not converted (CLAUDE.md §15): each string is an error on its field.
+// This checks those errors and empties the two fields, as a user would.
+async function emptyOldStrings(page, count) {
+  const refused = issues(page).filter({ hasText: 'use the Peptides and charges section' });
+  await expect(refused, 'the strings that hold digestion options').toHaveCount(count);
+  await expect(downloadButton(page)).toBeDisabled();
+  const advanced = page.locator('#toggle-advanced');
+  if ((await advanced.getAttribute('aria-checked')) !== 'true') await advanced.click();
+  for (const path of ['diann.fasta_digest_params', 'carafe.cli_options']) {
+    const input = field(page, path).locator('input[type="text"], textarea');
+    if ((await input.count()) > 0) await input.first().fill('');
+  }
+  await expect(refused).toHaveCount(0);
 }
 
 async function typeInto(page, path, text) {
@@ -962,23 +978,23 @@ async function groupV() {
   });
 
   await check('V5b', 'diann.fasta_digest_params: --mod is refused there ("no setting"), and so is --var-mods; both strings wrong give two errors', async () => {
-    await typeInto(page, DIGEST, '--cut K*,R* --mod UniMod:34,14.01565');
+    await typeInto(page, DIGEST, '--il-eq --mod UniMod:34,14.01565');
     await expectIssueCount(page, 1);
     const message = (await issueTexts(page))[0];
-    must(/^Error: --mod cannot be set in the DIA-NN FASTA digest parameters: .* Remove it \(with its value\)\. The workflow has no setting for --mod\.$/.test(message), `the error: ${message}`);
-    await clickIssueReaches(page, 'DIA-NN FASTA digest parameters', DIGEST);
-    await typeInto(page, DIGEST, '--cut K*,R* --var-mods 3');
-    await expect(issues(page).first()).toContainText('--var-mods cannot be set in the DIA-NN FASTA digest parameters');
+    must(/^Error: --mod cannot be set in the DIA-NN library prediction options: .* Remove it \(with its value\)\. The workflow has no setting for --mod\.$/.test(message), `the error: ${message}`);
+    await clickIssueReaches(page, 'DIA-NN library prediction options', DIGEST);
+    await typeInto(page, DIGEST, '--il-eq --var-mods 3');
+    await expect(issues(page).first()).toContainText('--var-mods cannot be set in the DIA-NN library prediction options');
     await typeInto(page, SEARCH, '--var-mod UniMod:35,15.994915,M');
     await expectIssueCount(page, 2);
     await typeInto(page, SEARCH, '');
-    await typeInto(page, DIGEST, '--cut K*,R*');
+    await typeInto(page, DIGEST, '--il-eq');
     await expectIssueCount(page, 0);
     return message;
   });
 
   await check('V5c', 'EXTRA: the two DIA-NN strings are not checked for an EncyclopeDIA search without Carafe; with Carafe on the digest string is checked again and the search string is not', async () => {
-    await typeInto(page, DIGEST, '--cut K*,R* --var-mod UniMod:35,15.994915,M');
+    await typeInto(page, DIGEST, '--il-eq --var-mod UniMod:35,15.994915,M');
     await typeInto(page, SEARCH, '--var-mod UniMod:35,15.994915,M');
     await expectIssueCount(page, 2);
     await engineSelect(page).selectOption('encyclopedia');
@@ -988,8 +1004,8 @@ async function groupV() {
     const written = (await settings(page)).split('\n').filter((l) => /var-mod/.test(l)).map((l) => l.trim());
     await carafeFile(page);
     await expectIssueCount(page, 1);
-    await expect(issues(page).first()).toContainText('DIA-NN FASTA digest parameters');
-    const reach = await clickIssueReaches(page, 'DIA-NN FASTA digest parameters', DIGEST);
+    await expect(issues(page).first()).toContainText('DIA-NN library prediction options');
+    const reach = await clickIssueReaches(page, 'DIA-NN library prediction options', DIGEST);
     await typeInto(page, DIGEST, '');
     await expectIssueCount(page, 0);
     info('V5c', `with EncyclopeDIA and no Carafe the unchecked strings are still written to the file: ${written.join(' | ') || '(neither is written)'}`);
@@ -1053,7 +1069,7 @@ async function groupV() {
       'modifications.fixed': ['Carbamidomethyl@C', 'Oxidation@M'],
       'modifications.variable': ['Sulfo@Y', 'Carbamidomethyl@C', 'Methyl@K', 'Acetyl@K', 'Trimethyl@K'],
       'modifications.max_variable': 2,
-      [DIGEST]: '--cut K*,R* --unimod4',
+      [DIGEST]: '--il-eq --unimod4',
       [SEARCH]: '--qvalue 0.01 --var-mod UniMod:35,15.994915,M',
     }, 7],
     ['a .blib library with Trimethyl R', {
@@ -1307,7 +1323,7 @@ async function groupR() {
     title: 'EXTRA: EncyclopeDIA with test.dlib, and what the form leaves in the file from a DIA-NN setup (both DIA-NN strings with --var-mod, diann.site_scoring = false)',
     ticks: ['Oxidation@M'],
     max: null,
-    lines: [/site_scoring = false/, /search_params = '--qvalue 0\.01 --var-mod UniMod:35,15\.994915,M'/, /fasta_digest_params = '--cut K\*,R\* --var-mod UniMod:35,15\.994915,M'/, /search_engine = 'encyclopedia'/],
+    lines: [/site_scoring = false/, /search_params = '--qvalue 0\.01 --var-mod UniMod:35,15\.994915,M'/, /fasta_digest_params = '--il-eq --var-mod UniMod:35,15\.994915,M'/, /search_engine = 'encyclopedia'/],
     log: [/Modification options of Skyline: .*Oxidation \(M\)/],
     setup: async (page) => {
       await setCarafe(page, false);
@@ -1315,7 +1331,7 @@ async function groupR() {
       await typeInto(page, 'quant_spectra_dir', mzml);
       await typeInto(page, 'quant_spectra_files', '*.mzML');
       await setAdvanced(page, true);
-      await typeInto(page, DIGEST, '--cut K*,R* --var-mod UniMod:35,15.994915,M');
+      await typeInto(page, DIGEST, '--il-eq --var-mod UniMod:35,15.994915,M');
       await typeInto(page, SEARCH, '--qvalue 0.01 --var-mod UniMod:35,15.994915,M');
       await siteSwitch(page).click();
       await engineSelect(page).selectOption('encyclopedia');
@@ -1417,6 +1433,7 @@ async function groupO() {
       const loaded = await loadAndConfirm(page, join(PROOF, 'cases', `${name}.config`));
       job.notes = loaded.notes;
       must((await question(page).count()) === 0, 'the question about the fixed modification is asked for a file that had --unimod4 / -fixMod 1');
+      await emptyOldStrings(page, { 'released-carafe-diann-phospho': 2 }[name] ?? 1);
       await expectIssueCount(page, 0);
       job.first = await download(page);
       const old = OLD_SETTING.exec(settingsOf(job.first));
@@ -1450,7 +1467,7 @@ async function groupO() {
   }
 
   for (const job of jobs) {
-    await check(`O-${job.name}`, `${job.name}.config: loaded with "Load config…", confirmed, downloaded; the stub run of the result exits 0`, async () => {
+    await check(`O-${job.name}`, `${job.name}.config: loaded with "Load config…", confirmed, its option strings emptied, downloaded; the stub run of the result exits 0`, async () => {
       if (!job.first) throw job.error;
       const firstLine = (settingsOf(job.first).split('\n').find((l) => /variable = /.test(l)) ?? '(no variable line)').trim();
       if (!RUN_STUB) return `${job.notes.length} note(s); ${firstLine}; saved ${job.out}.config (stub run not done: --no-stub)`;
@@ -1501,7 +1518,7 @@ async function groupQ(tmp) {
       "    quant_spectra_glob = '*.raw'",
       "    search_engine = 'diann'",
       "    diann.search_params = '--qvalue 0.01'",
-      "    diann.fasta_digest_params = '--cut \\'K*,R*,!*P\\' --missed-cleavages 1 --min-pep-len 8'",
+      "    diann.fasta_digest_params = '--il-eq'",
       '    qc_report.skip = true',
       '}',
       '',
@@ -1531,7 +1548,7 @@ async function groupQ(tmp) {
       "    fasta = '/db/other.fasta'",
       "    quant_spectra_dir = '/data/other'",
       "    search_engine = 'diann'",
-      "    diann.fasta_digest_params = '--cut K*,R*'",
+      "    diann.fasta_digest_params = '--il-eq'",
       '    modifications.fixed = []',
       '}',
       '',
@@ -1858,7 +1875,7 @@ async function groupD() {
     await siteSwitch(page).click();
     await expectSettings(page, /^\s*diann\.site_scoring = false$/m, 'site_scoring = false after one click');
     const stored = await storedDraft(page);
-    must(stored.version === 12, `the stored draft has version ${stored.version}`);
+    must(stored.version === 13, `the stored draft has version ${stored.version}`);
     return `no notice; switch on; stored version ${stored.version}`;
   });
   await closePage(page);
@@ -1925,7 +1942,7 @@ async function groupD() {
       'carafe.spectra_file': '/train/a.mzML',
       'carafe.include_oxidized_methionine': true,
       'carafe.cli_options': '-fdr 0.05 --fixMod=1 -clip_n_m',
-      'diann.fasta_digest_params': '--cut K*,R* --unimod4',
+      'diann.fasta_digest_params': '--il-eq --unimod4',
     }),
   });
   await check('D6d', 'a version-10 draft (old Carafe parameters, a touched null, --fixMod=1, --unimod4): kept and migrated in both steps, Oxidation M ticked, no error, Download enabled', async () => {
@@ -1941,7 +1958,7 @@ async function groupD() {
     await expect(downloadButton(page)).toBeEnabled();
     const text = await settings(page);
     must(/cli_options = '-fdr 0\.05 -clip_n_m'/.test(text), `cli_options: ${text.split('\n').find((l) => /cli_options/.test(l))}`);
-    must(/fasta_digest_params = '--cut K\*,R\*'/.test(text), `digest: ${text.split('\n').find((l) => /fasta_digest/.test(l))}`);
+    must(/fasta_digest_params = '--il-eq'/.test(text), `digest: ${text.split('\n').find((l) => /fasta_digest/.test(l))}`);
     must(!/document_name/.test(text), 'the touched null of skyline.document_name is written');
     return lines.map((l) => l.slice(0, 80)).join(' | ');
   });
@@ -2448,7 +2465,7 @@ async function groupW() {
     }
     const strip = await stripLabels(page);
     for (const gone of ['FASTA', 'Library', 'Carafe input', 'Empirical lib']) must(!strip.includes(gone), `"${gone}" is in the progress strip: ${strip.join(' > ')}`);
-    must(titles[titles.length - 2] === 'Search engine', `the screen before Modifications was "${titles[titles.length - 2]}"`);
+    must(titles[titles.length - 2] === 'Peptides and charges' && titles[titles.length - 3] === 'Search engine', `the screen before Modifications was "${titles[titles.length - 2]}"`);
     await expect(note(page)).toContainText("made by Cascadia's model.");
     await expect(field(page, SITE)).toHaveCount(0);
     await expect(page.locator('main [id^="field-"]')).toHaveCount(3);
@@ -2479,7 +2496,7 @@ async function groupW() {
         },
       },
     });
-    must(titles[titles.length - 2] === 'Carafe input', `the screen before Modifications was "${titles[titles.length - 2]}"`);
+    must(titles[titles.length - 2] === 'Peptides and charges' && titles[titles.length - 3] === 'Carafe input', `the screen before Modifications was "${titles[titles.length - 2]}"`);
     must(!titles.includes('Empirical library'), 'the empirical-library screen was shown in PDC mode');
     for (const path of [FIXED, VARIABLE, MAX, SITE]) await expect(field(page, path)).toBeVisible();
     await expect(note(page)).toContainText('made by Carafe.');
@@ -2800,7 +2817,7 @@ async function groupK(tmp) {
 
   // The two buttons of the question.
   const noUnimod = join(tmp, 'k-no-unimod4.config');
-  await writeFile(noUnimod, ['params {', "    fasta = '/db/human.fasta'", "    quant_spectra_dir = '/data/wide'", "    search_engine = 'diann'", "    diann.fasta_digest_params = '--cut K*,R*'", '}', ''].join('\n'));
+  await writeFile(noUnimod, ['params {', "    fasta = '/db/human.fasta'", "    quant_spectra_dir = '/data/wide'", "    search_engine = 'diann'", "    diann.fasta_digest_params = '--il-eq'", '}', ''].join('\n'));
   for (const [id, key, which, expected] of [
     ['K9d-1', 'Enter', 1, /modifications\.fixed = \['Carbamidomethyl@C'\]/],
     ['K9d-2', 'Space', 2, /modifications\.fixed = \[\]/],
@@ -2897,7 +2914,7 @@ async function overlapping(root) {
 
 async function groupL(tmp) {
   const noUnimod = join(tmp, 'l-no-unimod4.config');
-  await writeFile(noUnimod, ['params {', "    fasta = '/db/human.fasta'", "    quant_spectra_dir = '/data/wide'", "    search_engine = 'diann'", "    diann.fasta_digest_params = '--cut K*,R*'", '}', ''].join('\n'));
+  await writeFile(noUnimod, ['params {', "    fasta = '/db/human.fasta'", "    quant_spectra_dir = '/data/wide'", "    search_engine = 'diann'", "    diann.fasta_digest_params = '--il-eq'", '}', ''].join('\n'));
   const sulfo = join(tmp, 'l-sulfo.config');
   await writeFile(sulfo, ['params {', "    fasta = '/db/human.fasta'", "    quant_spectra_dir = '/data/wide'", "    search_engine = 'diann'", '    modifications.fixed = []', "    modifications.variable = ['Sulfo@Y', 'Oxidation@M', 'Gln->pyro-Glu@N-term:X']", '}', ''].join('\n'));
   // A file of release v0.1.11 in short: three notes, and the question.
@@ -2909,7 +2926,7 @@ async function groupL(tmp) {
       "    fasta = '/db/human.fasta'",
       "    quant_spectra_dir = '/data/wide'",
       "    search_engine = 'diann'",
-      "    diann.fasta_digest_params = '--cut K*,R* --missed-cleavages 1'",
+      "    diann.fasta_digest_params = '--il-eq'",
       "    carafe.spectra_file = '/train/dda.mzML'",
       '    carafe.include_phosphorylation = true',
       '    carafe.include_oxidized_methionine = true',
@@ -2927,7 +2944,7 @@ async function groupL(tmp) {
     'carafe.include_phosphorylation': true,
     'carafe.max_mod_option': '-maxVar 2',
     'carafe.cli_options': '-fdr 0.05 -fixMod 1 -clip_n_m',
-    'diann.fasta_digest_params': "--cut 'K*,R*,!*P' --unimod4 --missed-cleavages 2",
+    'diann.fasta_digest_params': '--il-eq --unimod4',
   });
   const threeErrors = envelope({
     values: {
@@ -2936,7 +2953,7 @@ async function groupL(tmp) {
       fasta: '/db/human.fasta',
       quant_spectra_dir: { kind: 'single', path: '/data/wide' },
       'modifications.variable': ['Methyl@K'],
-      'diann.fasta_digest_params': '--cut K*,R* --var-mod UniMod:35,15.994915,M --var-mods 2',
+      'diann.fasta_digest_params': '--il-eq --var-mod UniMod:35,15.994915,M --var-mods 2',
       'carafe.cli_options': '-fdr 0.01 -varMod 2 -maxVar 2 -mode phosphorylation',
     },
   });
@@ -3075,7 +3092,7 @@ async function groupL(tmp) {
       const hidden = [];
       for (const [text, path, name] of [
         ['Carafe cannot do Methyl@K', VARIABLE, 'variable'],
-        ['DIA-NN FASTA digest parameters', DIGEST, 'digest'],
+        ['DIA-NN library prediction options', DIGEST, 'digest'],
         ['Carafe CLI options', CLI, 'cli'],
       ]) {
         const r = await clickIssueReaches(p, text, path);
@@ -3270,7 +3287,7 @@ async function groupH(tmp) {
       [VARIABLE, 'Variable modifications', [/The default is none/, /DIA-NN, Carafe, Osprey, Cascadia, or a library of your own/]],
       [MAX, 'Maximum variable modifications per peptide', [/1 to 5/, /Not used without a variable modification/]],
       [SITE, 'DIA-NN site scoring', [/DIA-NN 2 image/, /DIA-NN 1\.8\.1, the default image/]],
-      [DIGEST, 'DIA-NN FASTA digest parameters', [/--unimod4, --var-mod, --var-mods/, /Modifications section/]],
+      [DIGEST, 'DIA-NN library prediction options', [/--unimod4, --var-mod, --var-mods/, /Modifications section/]],
       [SEARCH, 'DIA-NN search parameters', [/--var-mod, --unimod4, --peptidoforms/, /Modifications section/]],
       [CLI, 'Carafe CLI options', [/-fixMod, -varMod, -maxVar, -mode, -user_var_mods, -mod2mass/, /Modifications section/]],
     ]) {
@@ -3319,8 +3336,8 @@ async function groupH(tmp) {
       const ok = refused ? found.length === 1 && found[0].startsWith(`Error: ${option} cannot be set`) : found.length === 0;
       if (!ok) wrong.push(`${path} = "${text}": ${found[0]?.slice(0, 90) ?? 'no error'}`);
     };
-    for (const o of [...diann, '--mod']) await tryOne(DIGEST, `--cut K*,R* ${o} x`, o, 'DIA-NN FASTA digest parameters', true);
-    await typeInto(page, DIGEST, '--cut K*,R*');
+    for (const o of [...diann, '--mod']) await tryOne(DIGEST, `--il-eq ${o} x`, o, 'DIA-NN library prediction options', true);
+    await typeInto(page, DIGEST, '--il-eq');
     for (const o of diann) await tryOne(SEARCH, `--qvalue 0.01 ${o} x`, o, 'DIA-NN search parameters', true);
     await tryOne(SEARCH, '--qvalue 0.01 --mod UniMod:34,14.01565', '--mod', 'DIA-NN search parameters', false);
     await typeInto(page, SEARCH, '--qvalue 0.01');
@@ -3527,7 +3544,7 @@ async function groupX(tmp) {
       // the Carafe input, and reports the option that the workflow would stop on
       // once that input is given.
       if (job.name === 'test-modifications-encyclopedia-library') {
-        must(ours.length === 1 && /-varMod cannot be set in the Carafe CLI options/.test(ours[0]), `expected the one Carafe option error, got: ${ours.join(' | ') || 'none'}`);
+        must(ours.some((o) => /-varMod cannot be set in the Carafe CLI options/.test(o)) && ours.every((o) => /cannot be set in the (Carafe CLI|DIA-NN library prediction) options/.test(o)), `expected only errors on the two option strings, got: ${ours.join(' | ') || 'none'}`);
         must(others.some((t) => /Pick a Carafe input source/.test(t)), `expected "Pick a Carafe input source" beside it, got: ${others.join(' | ') || 'none'}`);
         const original = job.original ? await job.original : null;
         if (original) must(original.ok, `the workflow no longer completes the file as it is: ${original.printed}`);

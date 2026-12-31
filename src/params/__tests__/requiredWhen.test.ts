@@ -171,21 +171,13 @@ describe('visibility of the fields the workflow reads for any DIA-NN step', () =
 
   it.each(FIELDS)('%s is hidden when no DIA-NN step runs', (path) => {
     expect(visible(path, { search_engine: 'encyclopedia', use_carafe: false })).toBe(false);
-    // Carafe given peptide results runs no DIA-NN.
-    expect(
-      visible(path, {
-        search_engine: 'encyclopedia',
-        use_carafe: true,
-        'carafe.peptide_results_file': '/results.tsv',
-      }),
-    ).toBe(false);
+    // Carafe given peptide results runs no DIA-NN. The workflow still checks
+    // the option string there, so its field stays for the error to lead to.
+    const handed = { search_engine: 'encyclopedia', use_carafe: true, 'carafe.peptide_results_file': '/results.tsv' };
+    expect(visible(path, handed)).toBe(path === 'diann.fasta_digest_params');
   });
 
-  it('diann.fasta_digest_params is always written for DIA-NN searches only', () => {
-    const ae = findMeta('diann.fasta_digest_params').alwaysEmit;
-    const when = (values: Record<string, unknown>): boolean =>
-      typeof ae === 'function' ? ae(makeState('general', values)) : ae === true;
-    expect(when({ search_engine: 'diann' })).toBe(true);
-    expect(when({ search_engine: 'encyclopedia', use_carafe: true })).toBe(false);
+  it('diann.fasta_digest_params is written only when edited', () => {
+    expect(findMeta('diann.fasta_digest_params').alwaysEmit).toBeUndefined();
   });
 });

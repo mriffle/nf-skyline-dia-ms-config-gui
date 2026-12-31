@@ -24,6 +24,12 @@ describe('store basics', () => {
       'skyline.group_proteins': true,
       'msconvert.do_demultiplex': true,
       'diann.site_scoring': true,
+      'digestion.enzyme': 'trypsin',
+      'digestion.missed_cleavages': 1,
+      'digestion.min_length': 8,
+      'digestion.max_length': 30,
+      'precursors.min_charge': 2,
+      'precursors.max_charge': 3,
     });
     expect(s.touched).toEqual({});
     expect(s.showAdvanced).toBe(false);
@@ -67,6 +73,12 @@ describe('store basics', () => {
       'skyline.group_proteins': true,
       'msconvert.do_demultiplex': true,
       'diann.site_scoring': true,
+      'digestion.enzyme': 'trypsin',
+      'digestion.missed_cleavages': 1,
+      'digestion.min_length': 8,
+      'digestion.max_length': 30,
+      'precursors.min_charge': 2,
+      'precursors.max_charge': 3,
     });
     expect(s.touched).toEqual({});
     expect(s.showAdvanced).toBe(false);
@@ -304,7 +316,7 @@ describe('localStorage persistence', () => {
     expect(raw).not.toBeNull();
     const parsed = JSON.parse(raw!);
     expect(parsed.state.values.fasta).toBe('/persisted.fasta');
-    expect(parsed.version).toBe(12);
+    expect(parsed.version).toBe(13);
   });
 
   const persistedDraft = (version: number, state: Record<string, unknown>): void => {
@@ -340,7 +352,7 @@ describe('localStorage persistence', () => {
     const s = useStore.getState();
     expect(s.values['fasta']).toBe('/kept.fasta');
     expect(s.showAdvanced).toBe(true);
-    expect(s.storeVersion).toBe(12);
+    expect(s.storeVersion).toBe(13);
     // Not set where null is the default; dropped where the form has another default.
     expect('diann.mass_acc' in s.values).toBe(false);
     expect('skyline.document_name' in s.values).toBe(false);
@@ -380,7 +392,7 @@ describe('localStorage persistence', () => {
     });
     await useStore.persist.rehydrate();
     const s = useStore.getState();
-    expect(s.storeVersion).toBe(12);
+    expect(s.storeVersion).toBe(13);
     expect(s.values['fasta']).toBe('/kept.fasta');
     for (const gone of [
       'carafe.include_phosphorylation',
@@ -425,11 +437,14 @@ describe('localStorage persistence', () => {
 
   it('gives a kept draft the seed that v12 added, so that the site scoring switch shows on', async () => {
     // As a v11 browser saved it: no diann.site_scoring among its values.
-    const v11Values: Record<string, unknown> = { ...createDefaultState().values, fasta: '/kept.fasta' };
+    // Nor the six settings that v13 added.
+    const v11Values: Record<string, unknown> = Object.fromEntries(
+      Object.entries({ ...createDefaultState().values, fasta: '/kept.fasta' }).filter(([k]) => !/^(digestion|precursors)\./.test(k)),
+    );
     delete v11Values['diann.site_scoring'];
     persistedDraft(11, { ...createDefaultState(), storeVersion: 11, values: v11Values, touched: { fasta: true } });
     await useStore.persist.rehydrate();
-    expect(useStore.getState().values['diann.site_scoring']).toBe(true);
+    expect(useStore.getState().values).toEqual({ ...createDefaultState().values, fasta: '/kept.fasta' });
     expect(useStore.getState().touched).toEqual({ fasta: true });
     // A draft that had turned it off keeps that.
     persistedDraft(11, {
@@ -442,12 +457,37 @@ describe('localStorage persistence', () => {
     expect(useStore.getState().values['diann.site_scoring']).toBe(false);
   });
 
+  it('keeps a v12 draft, gives it the seeds v13 added, and converts nothing', async () => {
+    // As a v12 browser saved it: none of the six settings among its values.
+    const v12Values = Object.fromEntries(
+      Object.entries(createDefaultState().values).filter(([k]) => !/^(digestion|precursors)\./.test(k)),
+    );
+    const digest = "--cut 'K*,R*,!*P' --missed-cleavages 2";
+    persistedDraft(12, {
+      ...createDefaultState(),
+      storeVersion: 12,
+      values: { ...v12Values, fasta: '/kept.fasta', 'diann.fasta_digest_params': digest },
+      touched: { fasta: true, 'diann.fasta_digest_params': true },
+    });
+    await useStore.persist.rehydrate();
+    const s = useStore.getState();
+    expect(s.storeVersion).toBe(13);
+    expect(s.values).toEqual({ ...createDefaultState().values, fasta: '/kept.fasta', 'diann.fasta_digest_params': digest });
+    expect(s.touched).toEqual({ fasta: true, 'diann.fasta_digest_params': true });
+    expect(s.migrationNotes).toBeUndefined();
+    // The string is refused, not changed, and no question of v12 is asked again.
+    const ids = runValidation(s).crossFieldIssues.map((i) => i.ruleId);
+    expect(ids).toContain('diann-fasta-digest-digestion-options');
+    expect(ids).not.toContain('modifications-fixed-confirm');
+  });
+
   it('a v11 draft whose digest string had lost --unimod4 asks for the fixed modification', async () => {
     persistedDraft(11, {
       ...createDefaultState(),
       storeVersion: 11,
+      // None of the six settings of v13 among them, as in every v11 draft.
       values: {
-        ...createDefaultState().values,
+        ...Object.fromEntries(Object.entries(createDefaultState().values).filter(([k]) => !/^(digestion|precursors)\./.test(k))),
         use_carafe: false,
         'diann.fasta_digest_params': "--cut 'K*,R*,!*P' --missed-cleavages 1",
       },
@@ -485,7 +525,7 @@ describe('localStorage persistence', () => {
       useStore.setState({ ...createDefaultState(), migrationNotes: undefined });
       localStorage.setItem(
         'nf-skyline-dia-ms.config-builder.v1',
-        JSON.stringify({ version: 12, state }),
+        JSON.stringify({ version: 13, state }),
       );
       await useStore.persist.rehydrate();
       const s = useStore.getState();

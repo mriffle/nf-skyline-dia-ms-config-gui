@@ -87,7 +87,9 @@ async function main() {
   await logScreens(page, 'B.Cascadia');
   await page.screenshot({ path: `${SCREENSHOTS_DIR}/B-cascadia-engine.png`, fullPage: true });
   await page.getByRole('button', { name: 'Next' }).click();
-  // Should land on Modifications (FASTA + Library + Empirical-lib skipped), then Skyline.
+  // Should land on Peptides and charges (FASTA + Library + Empirical-lib skipped), then Modifications, then Skyline.
+  await page.waitForSelector('text=Highest precursor charge');
+  await page.getByRole('button', { name: 'Next' }).click();
   await page.waitForSelector('text=Maximum variable modifications per peptide');
   await page.getByRole('button', { name: 'Next' }).click();
   await page.waitForSelector('text=Skyline document');

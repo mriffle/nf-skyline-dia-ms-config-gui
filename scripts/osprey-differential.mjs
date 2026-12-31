@@ -126,7 +126,7 @@ const PATHS = {
 };
 const BASES = {
   search: '',
-  library: '--enzyme 1 --miss-c 1 --min-length 8 --max-length 30 --min-pep-charge 2 --max-pep-charge 3',
+  library: '--lf-min-n-frag 2',
   training: '--cor 0.8 --n-ion-min 2 --c-ion-min 2 --valid',
 };
 // Text typed after the base of an option string. About half hold something
@@ -140,9 +140,9 @@ const INJECT = {
     '--feature-set default', '--strip-entrapment', '--reconciliation-compaction-fdr=0.05',
   ],
   library: [
-    '--device gpu', '--fix-mod 1', '--var-mod=2', '--max_var 2', '--run-fdr 0.05', '--cor 0.9',
+    '--enzyme 1', '--max_pep_charge=4', '--device gpu', '--fix-mod 1', '--var-mod=2', '--max_var 2', '--run-fdr 0.05', '--cor 0.9',
     '--decoys-in-library', 'max-length 25', '--enzime 1', '--nce', '--fasta x.fasta', '--training-input a.raw',
-    '--ms-instrument Astral --nce 25', '--clip-n-m', '--entrapment', '--i2l', '--miss_c=2', '--rt-max 60',
+    '--ms-instrument Astral --nce 25', '--clip-n-m', '--entrapment', '--ccs', '--lf_top_n_frag=12', '--rt-max 60',
     '--min-pep-mz 400 --max-pep-mz 900', '--timestamp',
   ],
   training: [
@@ -153,7 +153,7 @@ const INJECT = {
 };
 
 // Where the allowed options begin in each list of INJECT (the first ones are refused).
-const GOOD_FROM = { search: 15, library: 12, training: 10 };
+const GOOD_FROM = { search: 15, library: 14, training: 10 };
 
 function generate(seed, count) {
   const rnd = mulberry32(seed);
@@ -275,7 +275,8 @@ const WORKFLOW_ERROR = {
   'osprey-library-params-options': /`osprey\.library_params` contains .*which cannot be set there\. It holds only the options of library prediction/,
   'osprey-training-params-options': /`osprey\.training_params` contains .*which cannot be set there/,
   'osprey-option-syntax': /`osprey\.(search|library|training)_params` is not a list of Osprey options that can be used/,
-  'osprey-library-params-modification-options': /`osprey\.library_params` contains .*which cannot be set there\. The workflow writes the modification options of Osprey itself/,
+  'osprey-library-params-modification-options': /`osprey\.library_params` contains .*which cannot be set there\. The workflow writes (this option|these options) of Osprey itself/,
+  'osprey-library-params-digestion-options': /`osprey\.library_params` contains .*which cannot be set there\. The workflow writes (this option|these options) of Osprey itself/,
   'osprey-no-empirical-library': /`chromatogram_library_spectra_dir` cannot be used with search_engine = 'osprey'/,
   'osprey-library-format': /`spectral_library` must be a \.blib, a DIA-NN \.tsv or a DIA-NN 2 \.parquet library/,
   'osprey-fasta-name': /`fasta` must name a \.fasta or \.fa file when Osprey predicts/,

@@ -56,6 +56,7 @@ export type SectionId =
   | 'input-pdc'
   | 'search'
   | 'library'
+  | 'digestion'
   | 'modifications'
   | 'fasta-skyline'
   | 'metadata'
@@ -538,7 +539,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'diann.search_params',
     section: 'search',
     label: 'DIA-NN search parameters',
-    help: 'Command-line flags appended to DIA-NN search invocations. Do not put --mass-acc, --mass-acc-ms1 or --window here; use the mass accuracy and scan window fields. Do not put a modification option here either (--var-mod, --unimod4, --peptidoforms and the like): use the Modifications section.',
+    help: 'Command-line flags appended to DIA-NN search invocations. Do not put --mass-acc, --mass-acc-ms1 or --window here; use the mass accuracy and scan window fields. Do not put here an option for the peptides to look for (--cut, --max-pr-charge and the like) or a modification option (--var-mod, --unimod4, --peptidoforms and the like) either: use the Peptides and charges and the Modifications sections.',
     tier: 'advanced',
     widget: 'text',
     visibleWhen: searchEngineIs('diann', 'DiaNN'),
@@ -549,15 +550,16 @@ export const paramMetadata: readonly ParamMeta[] = [
   {
     path: 'diann.fasta_digest_params',
     section: 'search',
-    label: 'DIA-NN FASTA digest parameters',
-    help: 'Flags used when DIA-NN predicts a library from the FASTA. Controls enzyme, missed cleavages, peptide-length and charge bounds. Also used, whatever the search engine, by the library prediction Carafe runs when it is given no peptide-results file. Do not put a modification option here (--unimod4, --var-mod, --var-mods and the like): the workflow writes them from the Modifications section.',
+    label: 'DIA-NN library prediction options',
+    help: 'Further flags for DIA-NN when it predicts a library from the FASTA. Also used, whatever the search engine, by the library prediction Carafe runs when it is given no peptide-results file. Do not put here an option for the peptides to predict (--cut, --missed-cleavages, --min-pep-len, --max-pep-len, --min-pr-charge, --max-pr-charge) or a modification option (--unimod4, --var-mod, --var-mods and the like): the workflow writes them from the Peptides and charges and the Modifications sections. --semi is refused when a Skyline document is made.',
     tier: 'advanced',
     widget: 'text',
     // Shown wherever the workflow uses it (workflows/carafe.nf passes it to
-    // Carafe's own prediction). Always written for DIA-NN searches only, so
-    // that existing Carafe configs for other engines do not gain a line.
-    visibleWhen: workflowRunsDiann,
-    alwaysEmit: searchEngineIs('diann', 'DiaNN'),
+    // Carafe's own prediction), and with Carafe also where it is not used (a
+    // peptide results file is given): the workflow checks it there too, and a
+    // hidden field would leave its error with nowhere to go. Written only when
+    // edited: it is empty by default.
+    visibleWhen: (s) => workflowRunsDiann(s) || carafeStepRuns(s),
     group: 'DIA-NN',
   },
   {
@@ -710,7 +712,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'osprey.search_params',
     section: 'search',
     label: 'Osprey search parameters',
-    help: 'Further Osprey options, passed to every search step. Do not put here an option that has a field above, a library prediction or tuning option (those have the two fields below), a modification option, or an option the workflow passes itself (the inputs and outputs, --task, --threads, --spectra-cache, --demux). To demultiplex overlapping windows, use msconvert. --decoys-in-library says that a spectral library of your own holds its decoys.',
+    help: 'Further Osprey options, passed to every search step. Do not put here an option that has a field above, a library prediction or tuning option (those have the two fields below), an option for the peptides to predict, a modification option, or an option the workflow passes itself (the inputs and outputs, --task, --threads, --spectra-cache, --demux). To demultiplex overlapping windows, use msconvert. --decoys-in-library says that a spectral library of your own holds its decoys.',
     tier: 'advanced',
     widget: 'text',
     visibleWhen: isOsprey,
@@ -720,7 +722,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'osprey.library_params',
     section: 'search',
     label: 'Osprey library prediction options',
-    help: 'The options Osprey predicts the library with: enzyme, missed cleavages, peptide lengths, charges. The default matches the default Skyline template; with a template of your own, match its digestion and charges. Without training files, add --ms-instrument and --nce for your instrument and method (Osprey assumes an Eclipse at NCE 27); with training files leave both out. Do not put a modification option here (--fix-mod, --var-mod, --max-var): the workflow writes them from the Modifications section. Not used with a spectral library of your own.',
+    help: 'Further options for Osprey when it predicts the library. Without training files, add --ms-instrument and --nce for your instrument and method (Osprey assumes an Eclipse at NCE 27); with training files leave both out. Do not put here an option for the peptides to predict (--enzyme, --miss-c, --min-length, --max-length, --min-pep-charge, --max-pep-charge) or a modification option (--fix-mod, --var-mod, --max-var): the workflow writes them from the Peptides and charges and the Modifications sections. Not used with a spectral library of your own.',
     tier: 'advanced',
     widget: 'text',
     // Written only when edited, unlike the option strings of the other
@@ -918,15 +920,14 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'carafe.cli_options',
     section: 'library',
     label: 'Carafe CLI options',
-    help: 'Extra Carafe command-line options. Do not set -ms, -db, -i, -se, -lf_type or -device here; the workflow manages those. Do not set a modification option either (-fixMod, -varMod, -maxVar, -mode, -user_var_mods, -mod2mass): the workflow writes them from the Modifications section, and stops when it finds one here.',
+    help: 'Extra Carafe command-line options. Do not set -ms, -db, -i, -se, -lf_type or -device here; the workflow manages those. Do not set an option for the peptides to predict (-enzyme, -miss_c, -minLength, -maxLength, -min_pep_charge, -max_pep_charge) or a modification option (-fixMod, -varMod, -maxVar, -mode, -user_var_mods, -mod2mass) either: the workflow writes them from the Peptides and charges and the Modifications sections, and stops when it finds one here. What you write takes the place of the whole default.',
     tier: 'advanced',
     widget: 'textarea',
     // Not with Osprey, as the three above: there the workflow stops on a
     // value that is not the default.
     visibleWhen: carafeStepRuns,
-    // Surfaced in every Carafe-enabled config so users see exactly which
-    // flags ran (and have a copy of the long default in front of them).
-    alwaysEmit: carafeStepRuns,
+    // Written only when edited: a default that is in every file cannot be
+    // changed in the workflow without stopping those files (CLAUDE.md §15).
     group: 'Carafe options',
   },
   {
@@ -948,6 +949,66 @@ export const paramMetadata: readonly ParamMeta[] = [
       help: 'Have Osprey predict the library, and tune its models, on an NVIDIA GPU. The workflow then runs those steps in the Osprey GPU image (a download of about 4.3 GB instead of 0.3 GB) and gives the container access to the GPU. Requires an NVIDIA GPU with a driver for CUDA 12.8 (release 570 or later), and the NVIDIA Container Toolkit under Docker. The search itself does not use a GPU. If Osprey cannot use the GPU the step runs on the CPU, and the workflow prints a warning.',
       group: 'Osprey prediction',
     }),
+  },
+
+  // =====================================================================
+  // digestion (which peptides to look for)
+  // =====================================================================
+  // All six are always written, so that a file says what was searched and a
+  // later change of a default does not reach it.
+  {
+    path: 'digestion.enzyme',
+    section: 'digestion',
+    label: 'Enzyme',
+    help: 'What cut the proteins. The workflow gives it to every program that needs it: the one that predicts the spectral library (DIA-NN, Carafe or Osprey), EncyclopeDIA and Skyline.',
+    tier: 'common',
+    widget: 'enum',
+    alwaysEmit: true,
+  },
+  {
+    path: 'digestion.missed_cleavages',
+    section: 'digestion',
+    label: 'Missed cleavages',
+    help: 'The most cleavage sites inside one peptide that were not cut (0 to 5). Each one more makes a predicted library larger and the search slower.',
+    tier: 'common',
+    widget: 'number',
+    alwaysEmit: true,
+  },
+  {
+    path: 'digestion.min_length',
+    section: 'digestion',
+    label: 'Shortest peptide',
+    help: 'The shortest peptide to predict, in residues (7 to 50). With a spectral library of your own or with Cascadia nothing is predicted, and peptides of any length that are found are kept, unless a Skyline template of your own picks peptides by filter.',
+    tier: 'common',
+    widget: 'number',
+    alwaysEmit: true,
+  },
+  {
+    path: 'digestion.max_length',
+    section: 'digestion',
+    label: 'Longest peptide',
+    help: 'The longest peptide to predict, in residues (7 to 50). What is said of the shortest peptide holds here too.',
+    tier: 'common',
+    widget: 'number',
+    alwaysEmit: true,
+  },
+  {
+    path: 'precursors.min_charge',
+    section: 'digestion',
+    label: 'Lowest precursor charge',
+    help: 'The lowest precursor charge to look for (1 to 4).',
+    tier: 'common',
+    widget: 'number',
+    alwaysEmit: true,
+  },
+  {
+    path: 'precursors.max_charge',
+    section: 'digestion',
+    label: 'Highest precursor charge',
+    help: 'The highest precursor charge to look for (1 to 4). Charge 4 makes a predicted library about 40% larger. Cascadia always looks for charges 2 to 4; Skyline keeps those asked for here.',
+    tier: 'common',
+    widget: 'number',
+    alwaysEmit: true,
   },
 
   // =====================================================================
@@ -1001,7 +1062,7 @@ export const paramMetadata: readonly ParamMeta[] = [
     path: 'skyline.template_file',
     section: 'fasta-skyline',
     label: 'Skyline template',
-    help: 'Skyline document template (.sky.zip). If unset, the default template at default_skyline_template_file is fetched from GitHub.',
+    help: 'Skyline document template (.sky.zip). If unset, the default template at default_skyline_template_file is fetched from GitHub. A template of your own must have the enzyme, missed cleavages and charges of the Peptides and charges section, and its peptide lengths if it picks peptides by filter. When they differ the workflow stops and says which lines to change.',
     tier: 'advanced',
     widget: 'file-or-url',
   },

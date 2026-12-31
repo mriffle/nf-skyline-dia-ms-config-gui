@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Mode, SectionId } from '../params/paramMetadata';
 import { paramMetadata, type FormState } from '../params/paramMetadata';
 import { dropStaleNulls } from '../params/nullPolicy';
+import { digestionDefaults } from '../params/digestion';
 import { migrateLegacyModifications } from '../params/legacyModifications';
 import type { MetadataTable } from '../metadata/types';
 import {
@@ -168,11 +169,19 @@ export const useStore = create<Store>()(
       },
       migrate: (persisted, version) => {
         if (version === CURRENT_STORE_VERSION) return persisted as StoreState;
-        // v10 and v11 drafts are kept. Before v11 an uploaded `x = null` was
+        // v10, v11 and v12 drafts are kept. Before v11 an uploaded `x = null` was
         // stored as a touched null, which the field validators reject. Before
         // v12 a draft could hold what the workflow stops on since its
         // modification parameters (params/legacyModifications.ts).
         const draft = persisted as Partial<StoreState> | null;
+        // A v12 draft only lacks the seeds that v13 added.
+        if (version === 12 && draft && draft.values && draft.touched) {
+          return {
+            ...(draft as StoreState),
+            values: { ...digestionDefaults(), ...draft.values },
+            storeVersion: CURRENT_STORE_VERSION,
+          };
+        }
         if ((version === 10 || version === 11) && draft && draft.values && draft.touched) {
           const cleaned =
             version === 10
@@ -185,8 +194,8 @@ export const useStore = create<Store>()(
           );
           return {
             ...(draft as StoreState),
-            // A kept draft has no value for the seed that v12 added.
-            values: { 'diann.site_scoring': true, ...migrated.values },
+            // A kept draft has no value for the seeds that v12 and v13 added.
+            values: { 'diann.site_scoring': true, ...digestionDefaults(), ...migrated.values },
             touched: migrated.touched,
             ...(migrated.notes.length > 0 ? { migrationNotes: migrated.notes } : {}),
             storeVersion: CURRENT_STORE_VERSION,

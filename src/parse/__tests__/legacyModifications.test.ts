@@ -158,6 +158,19 @@ describe('the case where the user is asked', () => {
   };
   const NO_UNIMOD4 = e('diann.fasta_digest_params', "--cut 'K*,R*,!*P' --missed-cleavages 1");
 
+  it('is not asked of a configuration for the new workflow, which has one of the six settings', () => {
+    for (const text of ['--met-excision', '']) {
+      const old = [e('search_engine', 'diann'), e('diann.fasta_digest_params', text)];
+      expect(FIXED_QUESTION_KEY in mapToState(old).state.values, text).toBe(true);
+      for (const setting of [e('digestion.enzyme', 'lys-c'), e('precursors.max_charge', 4)]) {
+        expect(FIXED_QUESTION_KEY in mapToState([...old, setting]).state.values, text).toBe(false);
+      }
+    }
+    // -fixMod 0 says it in words.
+    const asked = mapToState([...CARAFE_INPUT, e('digestion.enzyme', 'lys-c'), e('carafe.cli_options', '-fixMod 0')]);
+    expect(FIXED_QUESTION_KEY in asked.state.values).toBe(true);
+  });
+
   it('asks when an old digest string had no --unimod4', () => {
     const r = mapToState([e('search_engine', 'diann'), NO_UNIMOD4]);
     expect(r.state.values[FIXED_QUESTION_KEY]).toBe('diann.fasta_digest_params has no --unimod4');
@@ -165,11 +178,11 @@ describe('the case where the user is asked', () => {
     expect(r.state.touched[FIXED_QUESTION_KEY]).toBeUndefined();
     expect(emitConfig(r.state)).not.toContain('fixed_question');
     // Until the user has answered, the text does not answer for them: applied
-    // as it is from the preview's editor, it asks again.
+    // as it is from the preview's editor, the question stays open.
     expect(settings(emitConfig(r.state))).not.toMatch(/modifications/);
     const again = runLoadPipeline(emitConfig(r.state));
     if (again.kind !== 'ok') throw new Error(again.kind);
-    expect(FIXED_QUESTION_KEY in again.mapped.state.values).toBe(true);
+    expect(FIXED_QUESTION_KEY in carryOpenFixedQuestion(r.state, again.mapped.state).values).toBe(true);
     const answered = {
       ...r.state,
       values: { ...r.state.values, 'modifications.fixed': [] },
@@ -260,7 +273,7 @@ describe('an open question, and Edit then Apply in the preview', () => {
   });
 });
 
-describe('a file of the released builder, loaded and written back', () => {
+describe('a file of the released builder', () => {
   // As v0.1.11 wrote a DIA-NN configuration with Carafe and phosphorylation.
   const RELEASED = `
 params {
@@ -282,7 +295,10 @@ params {
 }
 `;
 
-  it('writes nothing the workflow stops on, and keeps what was asked for', () => {
+  // The modification settings are converted. The options for the peptides in
+  // its two strings are not (configurations from before are not supported):
+  // both fields say so, and nothing is dropped.
+  it('converts the modifications, and refuses the digestion options of the two strings', () => {
     const outcome = runLoadPipeline(RELEASED);
     if (outcome.kind !== 'ok') throw new Error(`load failed: ${outcome.kind}`);
     const { report } = outcome.mapped;
@@ -293,14 +309,15 @@ params {
     };
     expect(notes(report.issues)).toHaveLength(3);
     expect(report.issues.filter((i) => i.kind === 'unknown-param')).toEqual([]);
-    // No error. The one thing said is the warning that goes with phospho on
-    // the default DIA-NN image, which does not block the download.
     const validation = runValidation(state);
     expect(validation.fieldErrors).toEqual({});
     expect(validation.crossFieldIssues.map((i) => [i.ruleId, i.severity])).toEqual([
+      ['diann-fasta-digest-digestion-options', 'error'],
+      ['carafe-cli-digestion-options', 'error'],
+      ['first-methionine-not-in-skyline', 'warning'],
       ['diann-site-scoring-needs-diann-2', 'warning'],
     ]);
-    expect(validation.isDownloadable).toBe(true);
+    expect(validation.isDownloadable).toBe(false);
 
     const out = settings(emitConfig(state));
     expect(out).not.toMatch(/include_phosphorylation|include_oxidized_methionine|max_mod_option|--unimod4|-fixMod/);
@@ -309,6 +326,17 @@ params {
     expect(out).toContain('max_variable = 2');
     expect(out).toContain("cli_options = '-fdr 0.01 -enzyme 2 -miss_c 1 -clip_n_m -minLength 7'");
     expect(out).toContain(NEW_DIGEST.replace(/'/g, "\\'"));
+
+    // With the two fields emptied the file can be made, with the defaults of
+    // the new settings and without the two lines.
+    const emptied = {
+      ...state,
+      values: { ...state.values, 'diann.fasta_digest_params': '', 'carafe.cli_options': '' },
+    };
+    expect(runValidation(emptied).isDownloadable).toBe(true);
+    const made = settings(emitConfig(emptied));
+    expect(made).not.toMatch(/fasta_digest_params|cli_options/);
+    expect(made).toContain("enzyme = 'trypsin'");
 
     // Loading what was written changes nothing more.
     const again = runLoadPipeline(emitConfig(state));

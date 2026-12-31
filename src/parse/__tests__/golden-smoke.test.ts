@@ -102,7 +102,8 @@ describe('parseConfig — golden spot checks', () => {
     expect(m['carafe.pdc_n_files']).toBe(5);
     expect(m['modifications.variable']).toEqual(['Oxidation@M', 'Phospho@STY']);
     expect(m['modifications.max_variable']).toBe(2);
-    expect(typeof m['carafe.cli_options']).toBe('string');
+    expect(m['digestion.enzyme']).toBe('trypsin');
+    expect(m['precursors.max_charge']).toBe(3);
   });
 
   it('general-no-search: search_engine is null', () => {

@@ -32,11 +32,11 @@ export const OSPREY_IO_AND_STEPS: readonly string[] = [
   '--check-for-updates', '--update', '--update-notice',
 ];
 
-// Options of library prediction: osprey.library_params.
+// Options of library prediction: osprey.library_params. Those that say which
+// peptides to predict are not among them: DIGESTION_OPTIONS in digestion.ts,
+// refused in all three strings.
 export const OSPREY_LIBRARY_ONLY: readonly string[] = [
-  '--enzyme', '--miss-c', '--min-length', '--max-length', '--clip-n-m',
-  '--min-pep-mz', '--max-pep-mz', '--min-pep-charge',
-  '--max-pep-charge', '--i2l', '--nce', '--ms-instrument', '--rt-max', '--ccs',
+  '--clip-n-m', '--min-pep-mz', '--max-pep-mz', '--i2l', '--nce', '--ms-instrument', '--rt-max', '--ccs',
   '--model', '--rt-model', '--pretrained', '--lf-frag-mz-min',
   '--lf-frag-mz-max', '--lf-top-n-frag', '--lf-min-n-frag', '--lf-frag-n-min',
   '--activation', '--analyzer', '--entrapment', '--entrapment-fasta', '--entrapment-in-targets',

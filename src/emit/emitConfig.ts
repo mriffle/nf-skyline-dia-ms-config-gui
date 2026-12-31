@@ -273,7 +273,7 @@ function collectEntries(state: FormState): OrderedEntry[] {
     // A touched-but-empty value means the user typed something and then
     // cleared it — treat it as unset and don't emit it. alwaysEmit paths
     // pass dropEmpty=false so a deliberate empty override (e.g. clearing
-    // carafe.cli_options) still round-trips.
+    // diann.search_params) still round-trips.
     // The exception is a parameter for which an empty list is a value of
     // its own (modifications.fixed = [] is "none", not "the default").
     const emptyIsValue =
@@ -300,8 +300,9 @@ function collectEntries(state: FormState): OrderedEntry[] {
     if (!isAlwaysEmit(meta, state)) continue;
     if (seenPaths.has(meta.path)) continue;
     if (isUnansweredFixedModification(meta.path, state)) continue;
-    const rawValue =
-      meta.path in state.values ? state.values[meta.path] : getEffectiveDefault(meta);
+    // A number field that was emptied holds undefined: the default again.
+    const stored = state.values[meta.path];
+    const rawValue = stored === undefined ? getEffectiveDefault(meta) : stored;
     consider(meta.path, rawValue, false);
   }
 

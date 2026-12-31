@@ -129,9 +129,9 @@ function mulberry32(seed) {
   };
 }
 
-const DIGEST_DEFAULT = "--cut 'K*,R*,!*P' --missed-cleavages 1 --min-pep-len 8 --min-pr-charge 2 --max-pr-charge 3 --max-pep-len 30";
+const DIGEST_DEFAULT = '';
 const SEARCH_DEFAULT = '--qvalue 0.01';
-const CARAFE_BASE = '-fdr 0.01 -itol 20 -itolu ppm -enzyme 2 -miss_c 1';
+const CARAFE_BASE = '-fdr 0.01 -itol 20 -itolu ppm';
 
 // Text typed after the base of an option string. Most hold an option the
 // workflow refuses there; a few look like one and are not.

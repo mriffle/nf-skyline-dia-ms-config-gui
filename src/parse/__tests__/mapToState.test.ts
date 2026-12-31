@@ -701,4 +701,12 @@ describe('mapToState — null on a form parameter', () => {
     expect(r.state.values['diann.scan_window']).toBe(8);
     expect(r.state.touched['diann.mass_acc']).toBe(true);
   });
+
+  it('an empty carafe.cli_options, which would ask for Carafe\'s own defaults, is said and not written', () => {
+    const r = mapToState([e('carafe.spectra_file', '/t.mzML'), e('carafe.cli_options', '')]);
+    expect(r.report.issues).toEqual([{ kind: 'empty-option-string', paths: ['carafe.cli_options'] }]);
+    // Empty is the default of these two.
+    const none = mapToState([e('diann.fasta_digest_params', ''), e('osprey.library_params', '')]);
+    expect(none.report.issues.filter((x) => x.kind === 'empty-option-string')).toEqual([]);
+  });
 });

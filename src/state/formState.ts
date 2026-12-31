@@ -1,5 +1,6 @@
 import type { FormState, Mode } from '../params/paramMetadata';
 import type { SectionId } from '../params/paramMetadata';
+import { digestionDefaults } from '../params/digestion';
 
 export interface StoreState extends FormState {
   readonly showAdvanced: boolean;
@@ -35,7 +36,11 @@ export interface StoreState extends FormState {
 //        out of it (params/legacyModifications.ts): the three Carafe
 //        modification parameters, `--unimod4` and `-fixMod`. diann.site_scoring
 //        is pre-seeded to true; a kept draft is given the seed.
-export const CURRENT_STORE_VERSION = 12;
+//   v13: the six settings of the Peptides and charges section are pre-seeded
+//        with their defaults (paired with alwaysEmit). A v10 to v12 draft is
+//        kept and given the seeds. An option string that holds one of the
+//        options these replaced is not converted: a rule refuses it.
+export const CURRENT_STORE_VERSION = 13;
 
 export const createDefaultState = (): StoreState => ({
   mode: 'general',
@@ -67,6 +72,9 @@ export const createDefaultState = (): StoreState => ({
   // diann.site_scoring is pre-seeded to true, the workflow default, for the
   // same reason: without the seed the switch is drawn off while the workflow
   // uses on, and turning it off takes two clicks. Not emitted unless touched.
+  //
+  // digestion.* and precursors.* are pre-seeded because they are always
+  // written: the form shows the values that the file will hold.
   values: {
     use_carafe: true,
     search_engine: 'diann',
@@ -76,6 +84,7 @@ export const createDefaultState = (): StoreState => ({
     'skyline.group_proteins': true,
     'msconvert.do_demultiplex': true,
     'diann.site_scoring': true,
+    ...digestionDefaults(),
   },
   touched: {},
   showAdvanced: false,

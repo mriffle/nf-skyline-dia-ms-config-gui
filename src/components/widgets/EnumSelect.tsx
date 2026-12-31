@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { getSchemaEntry, isHiddenEnumValue } from '../../params/paramMetadata';
+import { ENZYME_OPTIONS } from '../../params/digestion';
 import { useStore } from '../../state/store';
 import { inputClassFor, type WidgetProps } from './types';
 
@@ -10,6 +11,7 @@ interface Option {
 
 // UI-only enum options for params whose enum values do not come from the
 // JSON schema (carafe.source lives entirely in the UI layer).
+// digestion.enzyme has the schema's values with what each cuts beside them.
 const UI_ENUM_OPTIONS: Readonly<Record<string, readonly Option[]>> = {
   'carafe.source': [
     { value: 'file', label: 'Single spectra file' },
@@ -17,6 +19,7 @@ const UI_ENUM_OPTIONS: Readonly<Record<string, readonly Option[]>> = {
     { value: 'pdc-files', label: 'Explicit PDC file list' },
     { value: 'pdc-sample', label: 'Random PDC sample' },
   ],
+  'digestion.enzyme': ENZYME_OPTIONS,
   'qc_report.imputation_method': [
     { value: 'KNN', label: 'KNN' },
   ],

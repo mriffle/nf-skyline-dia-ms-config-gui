@@ -61,7 +61,7 @@ const RUN_STUB = !process.argv.includes('--no-stub');
 const ONLY = option('--only') ? option('--only').split(',') : null;
 const URL = `http://localhost:${PORT}/nf-skyline-dia-ms-config-gui/`;
 const STORAGE_KEY = 'nf-skyline-dia-ms.config-builder.v1';
-const STORE_VERSION = 12;
+const STORE_VERSION = 13;
 
 const DESKTOP = { width: 1400, height: 1000 };
 
@@ -638,7 +638,7 @@ async function group1() {
     ['osprey.fdr_level', 'select', 'both', "fdr_level = 'both'"],
     ['osprey.shared_peptides', 'select', 'razor', "shared_peptides = 'razor'"],
     [SEARCH, 'text', '--protein-boost off', "search_params = '--protein-boost off'"],
-    [LIBRARY, 'text', '--enzyme 1 --miss-c 2 --ms-instrument Astral --nce 25', "library_params = '--enzyme 1 --miss-c 2 --ms-instrument Astral --nce 25'"],
+    [LIBRARY, 'text', '--rt-max 60 --lf-top-n-frag 12 --ms-instrument Astral --nce 25', "library_params = '--rt-max 60 --lf-top-n-frag 12 --ms-instrument Astral --nce 25'"],
     [TRAINING, 'text', '--tf rt --cor 0.9', "training_params = '--tf rt --cor 0.9'"],
   ];
 
@@ -1004,7 +1004,7 @@ async function group3() {
         ['--resolution hram --fdr-level both', /--resolution, --fdr-level: use the field of those settings instead\./],
         ['--keep-scores-parquet', /--keep-scores-parquet: the workflow passes it itself, or it would break the hand-off/],
         ['--demux', /--demux: the workflow passes it itself.*To demultiplex overlapping windows, use msconvert\./],
-        ['--miss-c 2', /--miss-c: put it in the Osprey library prediction options\./],
+        ['--nce 25', /--nce: put it in the Osprey library prediction options\./],
         ['--var-mod 2', /--var-mod: use the Modifications section\./],
         ['--cor 0.8', /--cor: put it in the Osprey tuning options\./],
         ['--run_fdr=0.05', /--run-fdr: use the field of that setting instead\./],
@@ -1034,18 +1034,18 @@ async function group3() {
     text: '--device cannot be set in the Osprey library prediction options',
     target: LIBRARY,
     advanced: true,
-    fire: (p) => typeAdvanced(p, LIBRARY, '--enzyme 1 --device gpu'),
-    fix: (p) => typeAdvanced(p, LIBRARY, '--enzyme 1'),
+    fire: (p) => typeAdvanced(p, LIBRARY, '--rt-max 60 --device gpu'),
+    fix: (p) => typeAdvanced(p, LIBRARY, '--rt-max 60'),
   });
 
   // --- osprey-training-params-options -----------------------------------
   await rule({
     id: '3.3',
-    title: 'osprey-training-params-options: --miss-c 1 in the Osprey tuning options',
-    text: '--miss-c cannot be set in the Osprey tuning options',
+    title: 'osprey-training-params-options: --nce 25 in the Osprey tuning options',
+    text: '--nce cannot be set in the Osprey tuning options',
     target: TRAINING,
     advanced: true,
-    fire: (p) => typeAdvanced(p, TRAINING, '--cor 0.8 --miss-c 1'),
+    fire: (p) => typeAdvanced(p, TRAINING, '--cor 0.8 --nce 25'),
     fix: (p) => typeAdvanced(p, TRAINING, '--cor 0.8'),
   });
 
@@ -1061,12 +1061,12 @@ async function group3() {
   });
   await rule({
     id: '3.4b',
-    title: 'osprey-option-syntax: a word that belongs to no option (max-length) in the Osprey library prediction options',
-    text: 'max-length belongs to no option',
+    title: 'osprey-option-syntax: a word that belongs to no option (lf-top-n-frag) in the Osprey library prediction options',
+    text: 'lf-top-n-frag belongs to no option',
     target: LIBRARY,
     advanced: true,
-    fire: (p) => typeAdvanced(p, LIBRARY, '--enzyme 1 --miss-c 1 max-length 25'),
-    fix: (p) => typeAdvanced(p, LIBRARY, '--enzyme 1 --miss-c 1 --max-length 25'),
+    fire: (p) => typeAdvanced(p, LIBRARY, '--rt-max 60 lf-top-n-frag 10'),
+    fix: (p) => typeAdvanced(p, LIBRARY, '--rt-max 60 --lf-top-n-frag 10'),
   });
   await rule({
     id: '3.4c',
@@ -1224,12 +1224,12 @@ async function group3() {
     text: 'Osprey will predict the library for an Orbitrap Eclipse and a collision energy of NCE 27',
     target: 'use_carafe',
     fire: async () => {},
-    fix: (p) => typeAdvanced(p, LIBRARY, '--enzyme 1 --miss-c 1 --ms-instrument Astral --nce 25'),
+    fix: (p) => typeAdvanced(p, LIBRARY, '--rt-max 60 --ms-instrument Astral --nce 25'),
     picture: '03-warning-instrument-assumed',
     after: async (p) => {
-      await typeAdvanced(p, LIBRARY, '--enzyme 1 --nce 25');
+      await typeAdvanced(p, LIBRARY, '--rt-max 60 --nce 25');
       await expect(warningWith(p, 'Osprey will predict the library for an Orbitrap Eclipse, which may not be yours')).toHaveCount(1);
-      await typeAdvanced(p, LIBRARY, '--enzyme 1 --ms-instrument=Astral');
+      await typeAdvanced(p, LIBRARY, '--rt-max 60 --ms-instrument=Astral');
       await expect(warningWith(p, 'Osprey will predict the library for a collision energy of NCE 27, which may not be yours')).toHaveCount(1);
       await typeAdvanced(p, LIBRARY, '');
       await expect(warningWith(p, 'an Orbitrap Eclipse and a collision energy of NCE 27')).toHaveCount(1);
@@ -1342,11 +1342,11 @@ async function group3() {
     advanced: true,
     fire: async (p) => {
       await setTrainingFile(p, '/train/a.raw');
-      await typeAdvanced(p, LIBRARY, '--enzyme 1 --nce 30');
+      await typeAdvanced(p, LIBRARY, '--rt-max 60 --nce 30');
     },
-    fix: (p) => typeAdvanced(p, LIBRARY, '--enzyme 1'),
+    fix: (p) => typeAdvanced(p, LIBRARY, '--rt-max 60'),
     after: async (p) => {
-      await typeAdvanced(p, LIBRARY, '--enzyme 1 --ms-instrument Astral');
+      await typeAdvanced(p, LIBRARY, '--rt-max 60 --ms-instrument Astral');
       await expect(warningWith(p, 'With training files, --ms-instrument is used in place of the instrument Osprey reads from the training files')).toHaveCount(1);
       await typeAdvanced(p, LIBRARY, '--nce 30 --ms-instrument Astral');
       await expect(warningWith(p, 'Remove them from the Osprey library prediction options')).toHaveCount(1);
@@ -1363,8 +1363,8 @@ async function group3() {
     text: '--fix-mod, --var-mod cannot be set in the Osprey library prediction options',
     target: LIBRARY,
     advanced: true,
-    fire: (p) => typeAdvanced(p, LIBRARY, '--enzyme 1 --fix-mod 1 --var_mod=2'),
-    fix: (p) => typeAdvanced(p, LIBRARY, '--enzyme 1'),
+    fire: (p) => typeAdvanced(p, LIBRARY, '--rt-max 60 --fix-mod 1 --var_mod=2'),
+    fix: (p) => typeAdvanced(p, LIBRARY, '--rt-max 60'),
     after: async (p) => {
       // In every Osprey search, also with a library of the user's.
       await typeInto(p, 'spectral_library', '/lib/a.blib');
@@ -1515,7 +1515,7 @@ async function group3() {
       await setAdvanced(page, true);
       await typeInto(page, SEARCH, '--threads 4 --no-prefliter');
       await typeInto(page, LIBRARY, '--device gpu --fix-mod 1 stray');
-      await typeInto(page, TRAINING, '--miss-c 1 --cor');
+      await typeInto(page, TRAINING, '--nce 25 --cor');
       await numberInput(page, 'osprey.fragment_tolerance').fill('20');
       await typeInto(page, 'fasta', '/db/human.faa');
       await setTrainingFile(page, '/train/a.d.zip');
@@ -1711,7 +1711,7 @@ const REFUSED_BY = {
       'The Osprey search parameters hold options that cannot be set there',
       '--threads, --keep-scores-parquet: the workflow passes them itself, or they would break the hand-off',
       '--run-fdr: use the field of that setting instead\\.',
-      '--miss-c: put it in the Osprey library prediction options\\.',
+      '--nce: put it in the Osprey library prediction options\\.',
       '--cor: put it in the Osprey tuning options\\.',
       '--var-mod: use the Modifications section\\.',
     ]
@@ -1719,9 +1719,9 @@ const REFUSED_BY = {
       .join(''),
     's',
   ),
-  'test-osprey-training-params-library-option.config': /--miss-c cannot be set in the Osprey tuning options/,
+  'test-osprey-training-params-library-option.config': /--nce, --miss-c cannot be set in the Osprey tuning options/,
   'test-osprey-search-params-unknown-option.config': /Osprey search parameters: --no-prefliter is not an Osprey option that can be set there/,
-  'test-osprey-library-params-stray-word.config': /Osprey library prediction options: max-length belongs to no option \(Osprey would ignore it\)/,
+  'test-osprey-library-params-stray-word.config': /Osprey library prediction options: lf-top-n-frag belongs to no option \(Osprey would ignore it\)/,
   'test-osprey-fasta-name.config': /Osprey predicts a library only from a FASTA whose name ends in \.fasta or \.fa/,
   'test-osprey-library-params-device.config': /--device cannot be set in the Osprey library prediction options/,
   'test-osprey-training-and-library.config': /training files and a spectral library of your own cannot be combined/,
@@ -1845,7 +1845,9 @@ async function group4() {
         const hit = r.errors.find((e) => pattern.test(e));
         must(hit !== undefined, `no error matches ${pattern}. Errors: ${r.errors.map((e) => e.slice(0, 220)).join(' | ') || 'none'}; Download ${r.enabled ? 'enabled' : 'disabled'}`);
         must(!r.enabled, 'Download is enabled');
-        must(r.errors.length === 1, `${r.errors.length} errors where the workflow gives one reason: ${r.errors.map((e) => e.slice(0, 160)).join(' | ')}`);
+        // One that holds two kinds of shared options gets an error for each kind.
+        const wanted = config.includes('library-option-spelling') ? 2 : 1;
+        must(r.errors.length === wanted, `${r.errors.length} errors where the workflow gives one reason: ${r.errors.map((e) => e.slice(0, 160)).join(' | ')}`);
         return hit.slice(0, 200);
       });
     } else {
@@ -2132,7 +2134,7 @@ async function group5() {
         await select(page, 'osprey.fdr_level').selectOption('both');
         await select(page, 'osprey.shared_peptides').selectOption('razor');
         await typeInto(page, SEARCH, '--protein-boost off');
-        await typeInto(page, LIBRARY, '--enzyme 1 --miss-c 2');
+        await typeInto(page, LIBRARY, '--rt-max 60 --lf-top-n-frag 12');
         await typeInto(page, TRAINING, '--tf rt --cor 0.9');
         await setTrainingFile(page, join(NARROW, 'test_narrow1.raw'));
       },
@@ -2502,7 +2504,7 @@ async function walk(page, until, answers = {}) {
 }
 
 const SCREENS_BEFORE_LIBRARY = ['Where are your spectra?', 'Input data', 'What do you want to do?', 'Spectra file format', 'Vendor RAW handling', 'Search engine', 'Background FASTA', 'Spectral library'];
-const SCREENS_AFTER_LIBRARY = ['Modifications', 'Skyline document', 'Replicate metadata', 'QC and batch reports', 'Panorama upload', 'Execution and output', 'Review your config'];
+const SCREENS_AFTER_LIBRARY = ['Peptides and charges', 'Modifications', 'Skyline document', 'Replicate metadata', 'QC and batch reports', 'Panorama upload', 'Execution and output', 'Review your config'];
 
 async function group7() {
   const CHOICES = [
@@ -2624,7 +2626,7 @@ async function group7() {
     await page.getByRole('radio', { name: /Predict without tuning/ }).check();
     await expect(next(page)).toBeEnabled();
     await next(page).click();
-    must((await wizardTitle(page)) === 'Modifications', `after "Predict without tuning" comes "${await wizardTitle(page)}"`);
+    must((await wizardTitle(page)) === 'Peptides and charges', `after "Predict without tuning" comes "${await wizardTitle(page)}"`);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page.getByRole('radio', { name: /Predict without tuning/ })).toBeChecked();
     await walk(page, 'Review your config', {});
@@ -2902,7 +2904,7 @@ async function group9() {
     await setAdvanced(page, true);
     await numberInput(page, 'osprey.run_fdr').fill('0.05');
     await select(page, 'osprey.resolution').selectOption('hram');
-    await typeInto(page, LIBRARY, '--enzyme 1 --miss-c 2');
+    await typeInto(page, LIBRARY, '--rt-max 60 --lf-top-n-frag 12');
     await setSwitch(page, 'carafe.use_gpu', true);
     await box(page, VARIABLE, 'Oxidation@M').check();
     await expectIssueCount(page, 0);
@@ -2918,7 +2920,7 @@ async function group9() {
     await expect(advancedToggle(page)).toHaveAttribute('aria-checked', 'true');
     await expect(numberInput(page, 'osprey.run_fdr')).toHaveValue('0.05');
     await expect(select(page, 'osprey.resolution')).toHaveValue('hram');
-    await expect(textInput(page, LIBRARY)).toHaveValue('--enzyme 1 --miss-c 2');
+    await expect(textInput(page, LIBRARY)).toHaveValue('--rt-max 60 --lf-top-n-frag 12');
     await expect(toggle(page, 'carafe.use_gpu')).toHaveAttribute('aria-checked', 'true');
     await expect(box(page, VARIABLE, 'Oxidation@M')).toBeChecked();
     const after = (await settings(page)).split('\n').slice(3).join('\n');
@@ -2962,7 +2964,7 @@ async function group10() {
       'osprey.fragment_tolerance': 15,
       'osprey.fragment_unit': 'ppm',
       [SEARCH]: '--threads 4 --run-fdr 0.05 --miss-c 2',
-      [LIBRARY]: '--enzyme 1 --miss-c 1 --min-length 8 --max-length 30 --device gpu',
+      [LIBRARY]: '--rt-max 60 --device gpu',
     },
   });
 

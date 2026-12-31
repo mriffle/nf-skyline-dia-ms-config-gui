@@ -9,6 +9,7 @@
 // carries over what they asked for, and says what it did.
 
 import type { FormState, Mode } from './paramMetadata';
+import { DIGESTION_PATHS } from './digestion';
 import { carafeInputWritten, searchEngineOf } from './modifications';
 
 export const REMOVED_CARAFE_PARAMS: readonly string[] = [
@@ -120,6 +121,9 @@ export function migrateLegacyModifications(
   const carafeRan = carafeInputWritten(before);
   const engine = searchEngineOf(before);
   const hadFixed = 'modifications.fixed' in values;
+  // One of these settings makes it a configuration for the new workflow, whose
+  // digest string is empty by default: no --unimod4 there says nothing.
+  const isNew = DIGESTION_PATHS.some((p) => p in values);
 
   // --- The three Carafe parameters -----------------------------------------
   const removed = REMOVED_CARAFE_PARAMS.filter((p) => p in old);
@@ -170,7 +174,7 @@ export function migrateLegacyModifications(
         '--unimod4 was removed from diann.fasta_digest_params: the workflow writes it itself now, from ' +
           'modifications.fixed (carbamidomethylated cysteine, the default), and stops when it finds it in that line.',
       );
-    } else if (!hadFixed && (engine === 'diann' || carafeRan)) {
+    } else if (!hadFixed && !isNew && (engine === 'diann' || carafeRan)) {
       reasons.push('diann.fasta_digest_params has no --unimod4');
     }
   }

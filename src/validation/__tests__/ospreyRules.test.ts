@@ -71,7 +71,7 @@ describe('the rule list', () => {
     expect(
       allErrors({
         ...OSPREY,
-        'osprey.library_params': '--enzyme 1 --miss-c 2 --ms-instrument Astral --nce 25',
+        'osprey.library_params': '--clip_n_m --ms-instrument Astral --nce 25',
         'osprey.resolution': 'hram',
         'osprey.fragment_tolerance': 15,
         'osprey.fragment_unit': 'ppm',
@@ -89,7 +89,7 @@ describe('the rule list', () => {
         ...TRAINING,
         'carafe.source': 'dir',
         'carafe.spectra_dir': '/data/train',
-        'osprey.library_params': '--enzyme 1 --miss-c 2',
+        'osprey.library_params': '--lf-top-n-frag 12',
         'osprey.training_params': '--tf rt --cor 0.9',
       }),
     ).toEqual([]);
@@ -135,9 +135,15 @@ describe('osprey-search-params-options', () => {
   });
 
   it('sends a prediction option to the library options (test-osprey-search-params-threads)', () => {
-    const issue = check('osprey-search-params-options', { ...OSPREY, 'osprey.search_params': '--miss-c 2' });
-    expect(issue?.message).toContain('--miss-c: put it in the Osprey library prediction options');
+    const issue = check('osprey-search-params-options', { ...OSPREY, 'osprey.search_params': '--nce 25' });
+    expect(issue?.message).toContain('--nce: put it in the Osprey library prediction options');
     expect(issue?.fields).toContain('osprey.library_params');
+  });
+
+  it('sends an option for the peptides to its own section (test-osprey-search-params-threads, test-digestion-osprey-search-option)', () => {
+    const issue = check('osprey-search-params-options', { ...OSPREY, 'osprey.search_params': '--miss_c=2 --max-pep-charge 4' });
+    expect(issue?.message).toContain('--miss-c, --max-pep-charge: use the Peptides and charges section');
+    expect(issue?.fields).toEqual(['osprey.search_params', 'digestion.missed_cleavages', 'precursors.max_charge']);
   });
 
   it('sends a tuning option to the tuning options (test-osprey-search-params-threads)', () => {
@@ -169,13 +175,13 @@ describe('osprey-search-params-options', () => {
 
 describe('osprey-library-params-options', () => {
   it('refuses the device (test-osprey-library-params-device)', () => {
-    const issue = check('osprey-library-params-options', { ...OSPREY, 'osprey.library_params': '--enzyme 1 --device gpu' });
+    const issue = check('osprey-library-params-options', { ...OSPREY, 'osprey.library_params': '--nce 25 --device gpu' });
     expect(issue?.message).toContain('--device cannot be set in the Osprey library prediction options');
   });
 
   it('refuses a search option, a tuning option and --decoys-in-library', () => {
     for (const option of ['--run-fdr 0.05', '--cor 0.8', '--decoys-in-library']) {
-      expect(firing({ ...OSPREY, 'osprey.library_params': `--enzyme 1 ${option}` }), option).toEqual([
+      expect(firing({ ...OSPREY, 'osprey.library_params': `--nce 25 ${option}` }), option).toEqual([
         'osprey-library-params-options',
       ]);
     }
@@ -186,16 +192,18 @@ describe('osprey-library-params-options', () => {
   });
 
   it('leaves the modification options to the rule of the Modifications section', () => {
-    const values = { ...OSPREY, 'osprey.library_params': '--enzyme 1 --miss-c 1 --fix-mod 1 --var-mod 2,7,8,9 --max-var 2' };
+    const values = { ...OSPREY, 'osprey.library_params': '--nce 25 --fix-mod 1 --var-mod 2,7,8,9 --max-var 2' };
     expect(firing(values)).toEqual([]);
     expect(allErrors(values)).toEqual(['osprey-library-params-modification-options']);
+    // The same for the options of the Peptides and charges section.
+    expect(allErrors({ ...OSPREY, 'osprey.library_params': '--enzyme 1' })).toEqual(['osprey-library-params-digestion-options']);
   });
 });
 
 describe('osprey-training-params-options', () => {
   it('refuses a prediction option (test-osprey-training-params-library-option)', () => {
-    const issue = check('osprey-training-params-options', { ...TRAINING, 'osprey.training_params': '--cor 0.8 --miss-c 1' });
-    expect(issue?.message).toContain('--miss-c cannot be set in the Osprey tuning options');
+    const issue = check('osprey-training-params-options', { ...TRAINING, 'osprey.training_params': '--cor 0.8 --nce 25 --miss-c 1' });
+    expect(issue?.message).toContain('--nce, --miss-c cannot be set in the Osprey tuning options');
   });
 
   it('refuses a modification option, a search option and an input', () => {
@@ -217,9 +225,9 @@ describe('osprey-option-syntax', () => {
   it('refuses a word that belongs to no option (test-osprey-library-params-stray-word)', () => {
     const issue = check('osprey-option-syntax', {
       ...OSPREY,
-      'osprey.library_params': '--enzyme 1 --miss-c 1 max-length 25',
+      'osprey.library_params': '--nce 25 lf-top-n-frag 10',
     });
-    expect(issue?.message).toContain('Osprey library prediction options: max-length belongs to no option');
+    expect(issue?.message).toContain('Osprey library prediction options: lf-top-n-frag belongs to no option');
     expect(issue?.fields).toEqual(['osprey.library_params']);
   });
 
@@ -360,17 +368,21 @@ describe('what the other rules say about an Osprey run', () => {
     expect(allErrors({ ...LIBRARY, 'modifications.variable': ['Methyl@K', 'Trimethyl@R'] })).toEqual([]);
   });
 
-  it('refuses the modification options in the library string in either spelling (test-modifications-osprey-library-option-spelling)', () => {
+  it('refuses the shared options in the library string in either spelling (test-modifications-osprey-library-option-spelling)', () => {
     expect(
-      allErrors({ ...OSPREY, 'osprey.library_params': '--enzyme 1 --miss-c 1 --fix_mod=1 --var-mod=2,7,8,9 --max_var 2' }),
-    ).toEqual(['osprey-library-params-modification-options']);
+      allErrors({
+        ...OSPREY,
+        'osprey.library_params':
+          '--enzyme=1 --miss_c 1 --min-length 8 --max_length=30 --min_pep_charge 2 --max-pep-charge 3 --fix_mod=1 --var-mod=2,7,8,9 --max_var 2',
+      }),
+    ).toEqual(['osprey-library-params-digestion-options', 'osprey-library-params-modification-options']);
   });
 });
 
 describe('the warnings', () => {
   it('osprey-instrument-assumed: no library, no training, and the string names neither', () => {
     expect(firing(OSPREY, 'warning')).toContain('osprey-instrument-assumed');
-    const issue = check('osprey-instrument-assumed', { ...OSPREY, 'osprey.library_params': '--enzyme 1 --nce 25' });
+    const issue = check('osprey-instrument-assumed', { ...OSPREY, 'osprey.library_params': '--nce 25' });
     expect(issue?.message).toContain('an Orbitrap Eclipse,');
     expect(issue?.message).not.toContain('NCE 27');
     expect(
@@ -408,7 +420,7 @@ describe('the warnings', () => {
   });
 
   it('osprey-instrument-with-training: --nce or --ms-instrument beside training files', () => {
-    const issue = check('osprey-instrument-with-training', { ...TRAINING, 'osprey.library_params': '--enzyme 1 --nce 25' });
+    const issue = check('osprey-instrument-with-training', { ...TRAINING, 'osprey.library_params': '--nce 25' });
     expect(issue?.message).toContain('--nce applies only to the library the training files are searched with');
     expect(issue?.message).toContain('Remove it');
     expect(check('osprey-instrument-with-training', TRAINING)).toBeNull();

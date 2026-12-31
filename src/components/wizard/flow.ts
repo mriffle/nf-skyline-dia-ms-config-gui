@@ -29,6 +29,7 @@ import {
   carafeInputCanAdvance,
 } from './screens/CarafeInputScreen';
 import { EmpiricalLibraryScreen } from './screens/EmpiricalLibraryScreen';
+import { DigestionScreen } from './screens/DigestionScreen';
 import { ModificationsScreen } from './screens/ModificationsScreen';
 import { SkylineScreen } from './screens/SkylineScreen';
 import { ReplicateMetadataScreen } from './screens/ReplicateMetadataScreen';
@@ -48,6 +49,7 @@ export type WizardScreenId =
   | 'library-strategy'
   | 'carafe-input'
   | 'empirical-library'
+  | 'digestion'
   | 'modifications'
   | 'skyline'
   | 'replicate-metadata'
@@ -189,6 +191,13 @@ export const wizardScreens: readonly WizardScreen[] = [
     shouldShow: (s) =>
       !isMsconvertOnly(s) && !isCascadia(s) && isGeneral(s) && (!isOsprey(s) || hasEmpiricalSpectra(s)),
     Component: EmpiricalLibraryScreen,
+  },
+  {
+    id: 'digestion',
+    title: 'Peptides and charges',
+    shortLabel: 'Peptides',
+    shouldShow: (s) => !isMsconvertOnly(s),
+    Component: DigestionScreen,
   },
   {
     id: 'modifications',

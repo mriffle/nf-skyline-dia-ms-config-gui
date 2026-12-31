@@ -80,18 +80,31 @@ export function SearchEngineScreen() {
   const restricted = allowed.length < ALL_ENGINES.length;
   const currentAllowed = current !== null && allowed.includes(current);
 
+  const onChange = (next: Engine): void => {
+    // Another engine after Cascadia: Carafe is back at its default (below), which
+    // the library screen shows.
+    if (current === 'cascadia' && next !== 'cascadia' && state.touched['spectral_library'] !== true) {
+      setValue('use_carafe', true);
+    }
+    setValue('search_engine', next);
+  };
+
   // If the current engine is one the earlier answers rule out, snap to
   // DIA-NN (always allowed) so the user can't proceed in an invalid state.
   // (This also unblocks canAdvance.)
   useEffect(() => {
     if (restricted && !currentAllowed) {
-      setValue('search_engine', 'diann');
+      onChange('diann');
     }
-  }, [restricted, currentAllowed, setValue]);
+  });
 
-  const onChange = (next: Engine): void => {
-    setValue('search_engine', next);
-  };
+  // Cascadia uses no spectral library, and the wizard has no library screen for
+  // it, so the Carafe switch (on by default) goes off here: left on, it would ask
+  // for an input that no screen of this path has.
+  const carafe = state.values['use_carafe'] === true;
+  useEffect(() => {
+    if (current === 'cascadia' && currentAllowed && carafe) setValue('use_carafe', false);
+  }, [current, currentAllowed, carafe, setValue]);
 
   return (
     <div className="space-y-4">

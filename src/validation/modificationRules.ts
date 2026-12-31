@@ -1,6 +1,6 @@
 // The workflow's startup checks on the modification parameters, as rules.
 //
-// Mirrors check_modifications() and check_modification_options_in_strings()
+// Mirrors check_modifications() and check_shared_options_in_strings()
 // in the workflow's modules/modifications.nf, with their gates: nothing is
 // checked under msconvert_only, and an option string is checked only when the
 // run has the program it belongs to. Everything is read as the generated file
@@ -12,7 +12,7 @@
 // the search (SKYLINE_ADD_LIB).
 
 import type { FormState } from '../params/paramMetadata';
-import { carafeStepRuns, getEffectiveDefault, paramMetadataByPath } from '../params/paramMetadata';
+import { carafeStepRuns, paramMetadataByPath } from '../params/paramMetadata';
 import {
   DEFAULT_FIXED_ENTRY,
   LIBRARY_SOURCE_PROGRAM,
@@ -27,6 +27,7 @@ import {
   variableModificationsOf,
   type ModificationRow,
 } from '../params/modifications';
+import { optionStringOf, optionWords, type OptionProgram } from '../params/optionStrings';
 import { FIXED_QUESTION_KEY, fixedQuestionOpen } from '../params/legacyModifications';
 import type { CrossFieldRule } from './crossFieldRules';
 
@@ -282,20 +283,11 @@ const CARAFE_OPTIONS: Readonly<Record<string, boolean>> = {
   '-mod2mass': false,
 };
 
-// The string as the file gets it: the field's value, else the default.
-function stringOf(s: FormState, path: string): string {
-  const v = s.values[path];
-  if (typeof v === 'string') return v;
-  const meta = paramMetadataByPath[path];
-  const fallback = meta ? getEffectiveDefault(meta) : undefined;
-  return typeof fallback === 'string' ? fallback : '';
-}
-
 function optionRule(
   id: string,
   path: string,
   label: string,
-  program: 'DIA-NN' | 'Carafe' | 'Osprey',
+  program: OptionProgram,
   options: Readonly<Record<string, boolean>>,
   used: (s: FormState) => boolean,
 ): CrossFieldRule {
@@ -304,22 +296,7 @@ function optionRule(
     severity: 'error',
     check: (s) => {
       if (!checked(s) || !used(s)) return null;
-      let tokens = stringOf(s, path)
-        .split(/\s+/)
-        .filter((t) => t !== '');
-      if (program === 'Carafe') {
-        // Carafe's parser takes -name=value and --name for -name.
-        tokens = tokens
-          .map((t) => (t.includes('=') ? t.slice(0, t.indexOf('=')) : t))
-          .map((t) => (t.startsWith('--') ? t.slice(1) : t));
-      }
-      if (program === 'Osprey') {
-        // Osprey reads --name=value as --name, and an underscore in a long
-        // option as a hyphen.
-        tokens = tokens
-          .map((t) => (t.includes('=') ? t.slice(0, t.indexOf('=')) : t))
-          .map((t) => (t.startsWith('--') ? t.replace(/_/g, '-') : t));
-      }
+      const tokens = optionWords(program, optionStringOf(s, path));
       const found = Object.keys(options).filter((o) => tokens.includes(o));
       if (found.length === 0) return null;
       const noSetting = found.filter((o) => options[o] !== true);
@@ -339,7 +316,7 @@ function optionRule(
 const ruleDigestOptions = optionRule(
   'diann-fasta-digest-modification-options',
   'diann.fasta_digest_params',
-  'DIA-NN FASTA digest parameters',
+  'DIA-NN library prediction options',
   'DIA-NN',
   // --mod only declares a name to DIA-NN; it is allowed in the search
   // parameters and nowhere else.

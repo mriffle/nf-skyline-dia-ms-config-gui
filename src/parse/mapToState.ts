@@ -107,7 +107,7 @@ export type UploadIssue =
   // defaults in place of the workflow's. The form reads an empty field as
   // "not set" and does not write it, so the workflow's default would come
   // back without a word.
-  | { kind: 'osprey-empty-option-string'; paths: readonly string[] };
+  | { kind: 'empty-option-string'; paths: readonly string[] };
 
 export interface UploadReport {
   readonly loadedCount: number;
@@ -725,8 +725,8 @@ export function mapToState(
     }
     if (unused.length > 0) issues.push({ kind: 'osprey-carafe-unused', paths: unused });
   }
-  const emptyStrings = ['osprey.library_params', 'osprey.training_params'].filter((path) => values[path] === '');
-  if (emptyStrings.length > 0) issues.push({ kind: 'osprey-empty-option-string', paths: emptyStrings });
+  const emptyStrings = ['carafe.cli_options', 'osprey.training_params'].filter((path) => values[path] === '');
+  if (emptyStrings.length > 0) issues.push({ kind: 'empty-option-string', paths: emptyStrings });
 
   // Outer-block preservation. Concatenate verbatim slices in source
   // order with a single blank line between them; the emitter renders a

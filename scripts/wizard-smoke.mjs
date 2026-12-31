@@ -90,6 +90,11 @@ async function main() {
   await page.screenshot({ path: `${SCREENSHOTS_DIR}/08-empirical.png`, fullPage: true });
   await page.getByRole('button', { name: 'Next' }).click();
 
+  // 8a. Peptides and charges — defaults.
+  await page.waitForSelector('text=Highest precursor charge');
+  await page.screenshot({ path: `${SCREENSHOTS_DIR}/08a-peptides.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Next' }).click();
+
   // 8b. Modifications — defaults.
   await page.waitForSelector('text=Maximum variable modifications per peptide');
   await page.screenshot({ path: `${SCREENSHOTS_DIR}/08b-modifications.png`, fullPage: true });

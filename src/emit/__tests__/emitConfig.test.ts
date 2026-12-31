@@ -325,16 +325,38 @@ describe('emitConfig — modifications', () => {
     expect(a).toContain("variable = ['Oxidation@M', 'Phospho@STY']");
   });
 
-  it('the two option strings the builder always writes hold no modification option', () => {
-    const out = emit(
-      makeState({
-        values: { search_engine: 'diann', use_carafe: true, 'carafe.source': 'file', 'carafe.spectra_file': '/t.mzML' },
-      }),
-    );
-    const assignments = out.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
-    expect(assignments).toContain('fasta_digest_params =');
-    expect(assignments).toContain('cli_options =');
-    expect(assignments).not.toMatch(/--unimod4|-fixMod|-varMod|-maxVar|--var-mod/);
+  it('the option strings of the predicting programs are written only when edited', () => {
+    const values = { search_engine: 'diann', use_carafe: true, 'carafe.source': 'file', 'carafe.spectra_file': '/t.mzML' };
+    const assignments = (v: Record<string, unknown>): string =>
+      emit(makeState({ values: v })).split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+    expect(assignments(values)).not.toMatch(/fasta_digest_params|cli_options/);
+    expect(assignments({ ...values, 'diann.fasta_digest_params': '', 'carafe.cli_options': '' })).toBe(assignments(values));
+    const edited = assignments({ ...values, 'diann.fasta_digest_params': '--met-excision', 'carafe.cli_options': '-cor 0.9' });
+    expect(edited).toContain("fasta_digest_params = '--met-excision'");
+    expect(edited).toContain("cli_options = '-cor 0.9'");
+  });
+});
+
+describe('emitConfig — peptides and charges', () => {
+  const lines = (values: Record<string, unknown>): string[] =>
+    emit(makeState({ values })).split('\n').map((l) => l.trim()).filter((l) => /^(enzyme|missed_|min_|max_(length|charge))/.test(l));
+  const DEFAULTS = ["enzyme = 'trypsin'", 'missed_cleavages = 1', 'min_length = 8', 'max_length = 30', 'min_charge = 2', 'max_charge = 3'];
+
+  it('always writes all six, in every kind of run', () => {
+    expect(lines({})).toEqual(DEFAULTS);
+    for (const engine of ['diann', 'encyclopedia', 'cascadia', 'osprey', null]) {
+      expect(lines({ search_engine: engine }), String(engine)).toEqual(DEFAULTS);
+    }
+  });
+
+  it('writes what was asked for, and 0 missed cleavages', () => {
+    expect(lines({ 'digestion.enzyme': 'lys-c/p', 'digestion.missed_cleavages': 0, 'precursors.max_charge': 4 })).toEqual([
+      "enzyme = 'lys-c/p'", 'missed_cleavages = 0', 'min_length = 8', 'max_length = 30', 'min_charge = 2', 'max_charge = 4',
+    ]);
+  });
+
+  it('writes the default for a number field that was emptied', () => {
+    expect(lines({ 'digestion.min_length': undefined, 'precursors.max_charge': undefined })).toEqual(DEFAULTS);
   });
 });
 

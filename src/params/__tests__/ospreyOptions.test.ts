@@ -84,7 +84,7 @@ describe('ospreyOptionSyntaxProblems', () => {
 
   it('accepts what the positive stub configs set', () => {
     expect(ospreyOptionSyntaxProblems('--protein-boost off', SEARCH)).toEqual([]);
-    expect(ospreyOptionSyntaxProblems('--enzyme 1 --miss-c 2 --ms-instrument Astral --nce 25', LIBRARY)).toEqual([]);
+    expect(ospreyOptionSyntaxProblems('--clip_n_m --ms-instrument Astral --nce 25', LIBRARY)).toEqual([]);
     expect(ospreyOptionSyntaxProblems('--tf rt --cor 0.9', TRAINING)).toEqual([]);
   });
 
@@ -95,21 +95,21 @@ describe('ospreyOptionSyntaxProblems', () => {
   });
 
   it('refuses a word that belongs to no option (test-osprey-library-params-stray-word)', () => {
-    const problems = ospreyOptionSyntaxProblems('--enzyme 1 --miss-c 1 max-length 25', LIBRARY);
+    const problems = ospreyOptionSyntaxProblems('--nce 25 lf-top-n-frag 10', LIBRARY);
     expect(problems).toEqual([
-      'max-length belongs to no option (Osprey would ignore it)',
-      '25 belongs to no option (Osprey would ignore it)',
+      'lf-top-n-frag belongs to no option (Osprey would ignore it)',
+      '10 belongs to no option (Osprey would ignore it)',
     ]);
   });
 
   it('refuses an option without its value, in the middle and at the end', () => {
-    expect(ospreyOptionSyntaxProblems('--enzyme --miss-c 1', LIBRARY)).toEqual(['--enzyme has no value']);
-    expect(ospreyOptionSyntaxProblems('--enzyme 1 --miss-c', LIBRARY)).toEqual(['--miss-c has no value']);
+    expect(ospreyOptionSyntaxProblems('--nce --rt-max 60', LIBRARY)).toEqual(['--nce has no value']);
+    expect(ospreyOptionSyntaxProblems('--nce 25 --rt-max', LIBRARY)).toEqual(['--rt-max has no value']);
   });
 
   it('takes --name=value as an option with its value', () => {
-    expect(ospreyOptionSyntaxProblems('--enzyme=1 --miss-c=1', LIBRARY)).toEqual([]);
-    expect(ospreyOptionSyntaxProblems('--enzyme=1 2', LIBRARY)).toEqual([
+    expect(ospreyOptionSyntaxProblems('--nce=25 --rt-max=60', LIBRARY)).toEqual([]);
+    expect(ospreyOptionSyntaxProblems('--nce=25 2', LIBRARY)).toEqual([
       '2 belongs to no option (Osprey would ignore it)',
     ]);
   });
@@ -128,7 +128,7 @@ describe('ospreyOptionSyntaxProblems', () => {
 
   it('lets --entrapment stand with or without a value', () => {
     expect(ospreyOptionSyntaxProblems('--entrapment', LIBRARY)).toEqual([]);
-    expect(ospreyOptionSyntaxProblems('--entrapment 2 --miss-c 1', LIBRARY)).toEqual([]);
+    expect(ospreyOptionSyntaxProblems('--entrapment 2 --nce 25', LIBRARY)).toEqual([]);
   });
 
   it('does not complain about the value of an option it does not know', () => {
@@ -138,6 +138,6 @@ describe('ospreyOptionSyntaxProblems', () => {
   });
 
   it('reads an underscore in a long option as a hyphen', () => {
-    expect(ospreyOptionSyntaxProblems('--miss_c 1 --min_length 8', LIBRARY)).toEqual([]);
+    expect(ospreyOptionSyntaxProblems('--rt_max 60 --lf_top_n_frag 10', LIBRARY)).toEqual([]);
   });
 });

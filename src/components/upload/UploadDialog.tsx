@@ -262,7 +262,7 @@ function isDiscardIssue(issue: UploadIssue): boolean {
     case 'carafe-multiple-inputs':
     case 'legacy-modifications':
     case 'osprey-carafe-unused':
-    case 'osprey-empty-option-string':
+    case 'empty-option-string':
       return false;
   }
 }
@@ -311,8 +311,8 @@ function formatIssue(issue: UploadIssue): string {
       return `${issue.path} = '${issue.got}' — not supported by this version of the configuration builder`;
     case 'legacy-modifications':
       return issue.text;
-    case 'osprey-empty-option-string':
-      return `${issue.paths.join(', ')} = '' — an empty string asks for Osprey's own defaults in place of the workflow's. This form reads an empty field as "not set" and will not write the line, so the workflow's default applies. To change the options, type the ones you want into the field.`;
+    case 'empty-option-string':
+      return `${issue.paths.join(', ')} = '' — an empty string asks for the program's own defaults in place of the workflow's. This form reads an empty field as "not set" and will not write the line, so the workflow's default applies. To change the options, type the ones you want into the field.`;
     case 'osprey-carafe-unused':
       return `${issue.paths.join(', ')} — not used with Osprey, where the Carafe step does not run, and the workflow stops an Osprey run that sets ${issue.paths.length === 1 ? 'it' : 'them'}. Not written to the new file. Library options go in osprey.library_params, tuning options in osprey.training_params.`;
     case 'carafe-multiple-inputs': {

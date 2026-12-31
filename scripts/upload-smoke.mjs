@@ -106,7 +106,7 @@ async function main() {
         await uploadFile(page, join(GOLDEN_DIR, 'general-diann-minimal.config'));
         const dialog = await expectDialogVisible(page, /load configuration/i);
         const text = await dialog.textContent();
-        if (!/12 parameters? ready to load/.test(text)) {
+        if (!/17 parameters? ready to load/.test(text)) {
           throw new Error(`Summary text wrong: ${text?.slice(0, 200)}`);
         }
         if (!/Mode:\s*General/.test(text)) throw new Error('Mode not "General"');
@@ -201,9 +201,9 @@ async function main() {
               touched: { fasta: true },
               showAdvanced: false,
               activeSection: null,
-              storeVersion: 12,
+              storeVersion: 13,
             },
-            version: 12,
+            version: 13,
           };
           window.localStorage.setItem(
             'nf-skyline-dia-ms.config-builder.v1',
